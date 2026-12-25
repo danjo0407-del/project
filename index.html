@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#0b1320" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <title>초이스 슈팅 아레나 v5.8</title>
+    <meta name="claude:search" content="3D 쿼터뷰 아레나 슈팅 게임. 34명의 오리지널 캐릭터로 10라운드 아레나, 3대3 팀전, 점령전, 6인 개인전을 사막 협곡·수풀 정원·얼음 요새 등 5가지 맵에서 플레이하고, 트로피를 모아 트로피 로드에서 새 캐릭터를 해금하고, 승리 보상과 트로피 보상으로 받는 코인과 SP로 캐릭터를 5단계까지 진화시켜 진화 스킬·패시브·추가 탄약·각성 능력을 엽니다. 총·궁극기·체술(근접 무술 기술)로 싸우며 기록은 자동 저장됩니다. 벽과 수풀이 있는 비스듬히 내려다보는 3D 초록 경기장에서 탄약, 궁극기, 체력 회복을 활용하는 액션 슈터이며 키보드·마우스와 모바일 터치를 지원합니다." />
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <main class="game-shell">
+      <canvas id="game" aria-label="초이스 슈팅 아레나 게임"></canvas>
+
+      <section class="hud top-hud" aria-live="polite">
+        <div>
+          <span>라운드</span>
+          <strong id="roundText">1</strong>
+        </div>
+        <div>
+          <span>점수</span>
+          <strong id="scoreText">0</strong>
+        </div>
+        <div>
+          <span>적</span>
+          <strong id="botText">0</strong>
+        </div>
+      </section>
+
+      <section class="hud status-hud" aria-label="플레이어 상태">
+        <div class="stat character-stat">
+          <label for="heroValue">캐릭터</label>
+          <strong id="heroValue">-</strong>
+        </div>
+        <div class="stat">
+          <label for="hpFill">체력</label>
+          <strong id="hpValue">100</strong>
+          <span class="meter"><span id="hpFill"></span></span>
+        </div>
+        <div class="stat">
+          <label for="ammoFill">탄약</label>
+          <strong id="ammoValue">3</strong>
+          <span class="meter"><span id="ammoFill"></span></span>
+        </div>
+        <div class="stat">
+          <label for="chargeFill">궁극기</label>
+          <strong id="chargeValue">0%</strong>
+          <span class="meter"><span id="chargeFill"></span></span>
+        </div>
+        <div class="stat">
+          <label for="techFill" id="techLabel">체술</label>
+          <strong id="techValue">준비</strong>
+          <span class="meter"><span id="techFill"></span></span>
+        </div>
+        <div class="stat evo-stat" id="evoStat" hidden>
+          <label for="evoFill" id="evoLabel">진화 스킬</label>
+          <strong id="evoValue">준비</strong>
+          <span class="meter"><span id="evoFill"></span></span>
+        </div>
+      </section>
+
+      <button class="icon-button sound-button" id="soundButton" type="button" aria-label="소리 켜기/끄기">소리</button>
+      <button class="icon-button" id="pauseButton" type="button" aria-label="일시정지">II</button>
+
+      <section class="lobby" id="lobbyOverlay" aria-label="메인 화면">
+        <header class="lobby-top">
+          <div class="logo"><span>초이스</span> 슈팅 아레나</div>
+          <div class="lobby-pills">
+          <button type="button" class="wallet-pill" id="walletPill" aria-label="진화 열기">
+            <span class="coin-icon" aria-hidden="true"></span><strong id="coinValue">0</strong>
+            <span class="sp-icon" aria-hidden="true">SP</span><strong id="spValue">0</strong>
+          </button>
+          <button type="button" class="trophy-pill" id="trophyPill" aria-label="트로피 로드 열기">
+            <svg class="cup" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V17h3v3H8v-3h3v-2.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3V3zm-1 4v1a2 2 0 0 0 1.2 1.8A9 9 0 0 1 7 8V7H6zm11 0v1a9 9 0 0 1-.2 1.8A2 2 0 0 0 18 8V7h-1z"/></svg>
+            <strong id="totalTrophies">0</strong>
+          </button>
+          </div>
+        </header>
+
+        <div class="lobby-hero">
+          <button type="button" class="hero-plate" id="heroPlate" aria-label="캐릭터 변경">
+            <span class="plate-rarity" id="plateRarity">일반</span>
+            <span class="plate-name" id="plateName">루나</span>
+            <span class="plate-trophy"><svg class="cup" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V17h3v3H8v-3h3v-2.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3V3z"/></svg><b id="plateTrophies">0</b></span>
+            <span class="plate-evo" id="plateEvo"></span>
+            <span class="plate-skills" id="plateSkills"></span>
+            <span class="plate-change">캐릭터 변경</span>
+          </button>
+        </div>
+
+        <div class="lobby-bottom">
+          <div class="lobby-links">
+            <button type="button" id="evoButton" class="evo-link">진화</button>
+            <button type="button" id="skinButton" class="skin-link">스킨</button>
+            <button type="button" id="roadButton">트로피 로드</button>
+            <button type="button" id="recordButton">기록 · 저장</button>
+          </div>
+          <div class="lobby-play">
+            <div class="mode-tabs" id="modeTabs" aria-label="게임 모드">
+              <button type="button" data-mode="arena" class="active" aria-pressed="true"><strong>아레나</strong><span>라운드 깰수록 트로피↑</span></button>
+              <button type="button" data-mode="team" aria-pressed="false"><strong>3대3 팀전</strong><span>먼저 10킬</span></button>
+              <button type="button" data-mode="zone" aria-pressed="false"><strong>점령전</strong><span>중앙 구역 100점 먼저</span></button>
+              <button type="button" data-mode="ffa" aria-pressed="false"><strong>개인전 난투</strong><span>6명 중 1위</span></button>
+            </div>
+            <button type="button" class="map-button" id="mapButton" aria-label="맵 고르기">
+              <canvas id="mapThumb" width="96" height="73" aria-hidden="true"></canvas>
+              <span class="map-text"><small>맵</small><b id="mapName">랜덤 아레나</b></span>
+              <span class="map-change">변경</span>
+            </button>
+            <button type="button" class="play-button" id="playButton">플레이</button>
+          </div>
+        </div>
+        <p class="save-status" id="saveStatus" aria-live="polite">이 기기에 저장됨</p>
+        <p class="lobby-help help-desktop">이동 WASD · 조준 마우스 · 공격 클릭 · 궁극기 우클릭/Space · 체술 Q · 진화 스킬 R · 각성 기술 T · 일시정지 P</p>
+        <p class="lobby-help help-touch">왼쪽 드래그 이동 · 오른쪽 드래그 후 놓기 공격(탭: 자동 조준) · 오른쪽 아래 궁극기·체술·진화·각성 버튼</p>
+      </section>
+
+      <section class="overlay menu-overlay" id="menuOverlay" hidden>
+        <div class="dialog menu-dialog">
+          <header class="menu-header">
+            <h1>캐릭터 선택</h1>
+            <span id="countText" class="count-text">0/0</span>
+            <button type="button" class="close-button" id="menuClose">닫기</button>
+          </header>
+          <div class="menu-tools">
+            <input id="searchInput" type="search" autocomplete="off" placeholder="이름, 등급, 특징 검색" aria-label="캐릭터 검색" />
+            <div class="rarity-tabs" id="rarityTabs" aria-label="등급 필터"></div>
+          </div>
+          <div class="character-grid" id="characterGrid" aria-label="캐릭터 선택"></div>
+        </div>
+      </section>
+
+      <section class="overlay" id="resultOverlay" hidden>
+        <div class="dialog">
+          <h1 id="resultTitle">아레나 클리어</h1>
+          <p id="resultBody">점수 0</p>
+          <p id="resultTrophy" class="result-trophy"></p>
+          <button id="restartButton" type="button">로비로</button>
+        </div>
+      </section>
+      <section class="overlay" id="panelOverlay" hidden>
+        <div class="dialog panel-dialog">
+          <header class="menu-header">
+            <h1 id="panelTitle">트로피 로드</h1>
+            <button type="button" class="close-button" id="panelClose">닫기</button>
+          </header>
+          <div class="panel-body" id="panelBody"></div>
+        </div>
+      </section>
+    </main>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="./src/game.js"></script>
+  </body>
+</html>
