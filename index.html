@@ -68,6 +68,7 @@
         <header class="lobby-top">
           <div class="logo"><span>초이스</span> 슈팅 아레나</div>
           <div class="lobby-pills">
+          <button type="button" class="wallet-pill profile-pill" id="profilePill" aria-label="내 이름과 친구"><strong id="profileName"></strong></button>
           <button type="button" class="wallet-pill" id="walletPill" aria-label="진화 열기">
             <span class="coin-icon" aria-hidden="true"></span><strong id="coinValue">0</strong>
             <span class="sp-icon" aria-hidden="true">SP</span><strong id="spValue">0</strong>
@@ -95,6 +96,7 @@
             <button type="button" id="evoButton" class="evo-link">진화</button>
             <button type="button" id="skinButton" class="skin-link">스킨</button>
             <button type="button" id="roadButton">트로피 로드</button>
+            <button type="button" id="friendButton" class="friend-link">친구<span class="friend-badge" id="friendBadge" hidden></span></button>
             <button type="button" id="recordButton">기록 · 저장</button>
           </div>
           <div class="lobby-play">
@@ -148,6 +150,19 @@
           </header>
           <div class="panel-body" id="panelBody"></div>
         </div>
+      </section>
+      <section class="overlay" id="nameOverlay" hidden>
+        <form class="dialog name-dialog" id="nameForm" role="dialog" aria-modal="true" aria-labelledby="nameTitle">
+          <h1 id="nameTitle">이름을 정해 주세요</h1>
+          <p id="nameNote"></p>
+          <input id="nameInput" type="text" autocomplete="off" spellcheck="false" />
+          <p class="panel-msg" id="nameMsg" aria-live="polite"></p>
+          <button type="submit" id="nameGo">시작하기</button>
+          <div class="name-links">
+            <button type="button" id="nameSwap"></button>
+            <button type="button" id="nameCancel">취소</button>
+          </div>
+        </form>
       </section>
     </main>
 

@@ -1,0 +1,188 @@
+'use strict';
+// 이름 · 친구 · 클라우드 저장 서버 (Vercel Function + Upstash Redis REST)
+//   u:<코드>  이름, 이어하기 열쇠의 해시, 친구에게 보이는 요약
+//   s:<코드>  저장 데이터와 버전(rev)
+//   f:<코드>  친구 목록      r:<코드>  받은 친구 요청
+const crypto = require('node:crypto');
+
+const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 헷갈리는 0/O, 1/I 제외
+const NAME_RE = /^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9_]{2,10}$/;
+const CODE_RE = /^[A-HJ-NP-Z2-9]{8}$/;
+const MAX_SAVE = 24000, MAX_FRIENDS = 50, MAX_REQUESTS = 50;
+
+const k = (type, id) => `csa:${type}:${id}`;
+const sha = (s) => crypto.createHash('sha256').update(s).digest('hex');
+const randomCode = (n) => Array.from(crypto.randomBytes(n), (b) => ALPHABET[b % 32]).join('');
+
+class ApiError extends Error {
+  constructor(status, code) { super(code); this.status = status; this.code = code; }
+}
+const need = (ok, status, code) => { if (!ok) throw new ApiError(status, code); };
+
+// 여러 명령을 한 트랜잭션으로 실행
+async function redis(...cmds) {
+  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
+  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  need(url && token, 503, 'not_configured');
+  const res = await fetch(`${url.replace(/\/$/, '')}/multi-exec`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(cmds),
+    signal: AbortSignal.timeout(8000),
+  });
+  const out = await res.json();
+  if (!res.ok || !Array.isArray(out)) throw new Error(`redis ${res.status}: ${out && out.error}`);
+  return out.map((r) => { if (r.error) throw new Error(`redis: ${r.error}`); return r.result; });
+}
+
+async function limit(name, id, max, seconds) {
+  const key = k('l', `${name}:${id}`);
+  const [, n] = await redis(['SET', key, 0, 'EX', seconds, 'NX'], ['INCR', key]);
+  need(n <= max, 429, 'too_many');
+}
+
+const cleanName = (v) => {
+  const name = typeof v === 'string' ? v.normalize('NFC').trim() : '';
+  need(NAME_RE.test(name), 400, 'bad_name');
+  return name;
+};
+const cleanCode = (v) => {
+  const code = typeof v === 'string' ? v.toUpperCase().replace(/[^A-Z0-9]/g, '') : '';
+  need(CODE_RE.test(code), 400, 'bad_code');
+  return code;
+};
+function cleanSave(save) {
+  need(save && typeof save === 'object' && !Array.isArray(save), 400, 'bad_save');
+  const data = JSON.stringify(save);
+  need(Buffer.byteLength(data) <= MAX_SAVE, 413, 'bad_save');
+  const nums = save.trophies && typeof save.trophies === 'object' ? Object.values(save.trophies) : [];
+  const trophies = nums.reduce((a, b) => a + Math.min(99999, Math.max(0, Math.floor(Number(b)) || 0)), 0);
+  const hero = /^[a-z0-9_-]{1,24}$/i.test(save.hero) ? save.hero : 'luna';
+  return { data, trophies, hero };
+}
+
+async function auth(body) {
+  const uid = cleanCode(body.uid);
+  const [name, hash] = (await redis(['HMGET', k('u', uid), 'name', 'hash']))[0];
+  const given = Buffer.from(sha(String(body.key || '')));
+  need(hash && crypto.timingSafeEqual(Buffer.from(hash), given), 401, 'unauthorized');
+  return { uid, name };
+}
+
+// 다른 기기가 먼저 저장했으면(rev 불일치) 덮어쓰지 않고 그쪽 데이터를 돌려줌
+const SAVE_LUA = `
+local rev = tonumber(redis.call('HGET', KEYS[1], 'rev') or '0')
+if rev ~= tonumber(ARGV[1]) then return {0, rev, redis.call('HGET', KEYS[1], 'data')} end
+redis.call('HSET', KEYS[1], 'rev', rev + 1, 'data', ARGV[2])
+redis.call('HSET', KEYS[2], 'trophies', ARGV[3], 'hero', ARGV[4], 'seen', ARGV[5])
+return {1, rev + 1}`;
+
+async function friendList(uid) {
+  const [friends, requests] = await redis(['SMEMBERS', k('f', uid)], ['SMEMBERS', k('r', uid)]);
+  const ids = [...friends, ...requests];
+  if (!ids.length) return { friends: [], requests: [] };
+  const rows = await redis(...ids.map((id) => ['HMGET', k('u', id), 'name', 'trophies', 'hero', 'seen']));
+  const people = rows.map(([name, trophies, hero, seen], i) => ({ code: ids[i], name, trophies: Number(trophies) || 0, hero, seen: Number(seen) || 0 }));
+  return {
+    friends: people.slice(0, friends.length).filter((p) => p.name).sort((a, b) => b.trophies - a.trophies),
+    requests: people.slice(friends.length).filter((p) => p.name),
+  };
+}
+
+const link = (a, b) => redis(['SREM', k('r', a), b], ['SREM', k('r', b), a], ['SADD', k('f', a), b], ['SADD', k('f', b), a]);
+
+const OPS = {
+  async register(body, ip) {
+    const name = cleanName(body.name), s = cleanSave(body.save);
+    await limit('reg', sha(ip).slice(0, 16), 20, 3600);
+    const uid = randomCode(8), key = randomCode(20);
+    const [isNew] = await redis(['HSETNX', k('u', uid), 'hash', sha(key)]);
+    need(isNew === 1, 503, 'try_again');
+    await redis(
+      ['HSET', k('u', uid), 'name', name, 'trophies', s.trophies, 'hero', s.hero, 'seen', Date.now()],
+      ['HSET', k('s', uid), 'rev', 1, 'data', s.data],
+    );
+    return { uid, key, name, rev: 1 };
+  },
+  async load(body) {
+    const me = await auth(body);
+    const [[rev, data], requests] = await redis(
+      ['HMGET', k('s', me.uid), 'rev', 'data'], ['SCARD', k('r', me.uid)], ['HSET', k('u', me.uid), 'seen', Date.now()],
+    );
+    return { name: me.name, rev: Number(rev) || 0, save: data ? JSON.parse(data) : null, requests };
+  },
+  async save(body) {
+    const me = await auth(body), s = cleanSave(body.save);
+    const [[ok, rev, data], requests] = await redis(
+      ['EVAL', SAVE_LUA, 2, k('s', me.uid), k('u', me.uid), Math.floor(Number(body.rev)) || 0, s.data, s.trophies, s.hero, Date.now()],
+      ['SCARD', k('r', me.uid)],
+    );
+    return ok ? { rev, requests } : { conflict: true, rev, save: data ? JSON.parse(data) : null, requests };
+  },
+  async rename(body) {
+    const me = await auth(body), name = cleanName(body.name);
+    await redis(['HSET', k('u', me.uid), 'name', name]);
+    return { name };
+  },
+  async friends(body) { return friendList((await auth(body)).uid); },
+  async add(body) {
+    const { uid } = await auth(body), code = cleanCode(body.code);
+    need(code !== uid, 400, 'self');
+    await limit('add', uid, 40, 3600);
+    const [exists, already, theyAsked, mine, theirs, waiting] = await redis(
+      ['EXISTS', k('u', code)], ['SISMEMBER', k('f', uid), code], ['SISMEMBER', k('r', uid), code],
+      ['SCARD', k('f', uid)], ['SCARD', k('f', code)], ['SCARD', k('r', code)],
+    );
+    need(exists, 404, 'no_player');
+    need(!already, 409, 'already');
+    need(mine < MAX_FRIENDS && theirs < MAX_FRIENDS && waiting < MAX_REQUESTS, 409, 'full');
+    if (theyAsked) await link(uid, code); else await redis(['SADD', k('r', code), uid]);
+    return { accepted: !!theyAsked, ...(await friendList(uid)) };
+  },
+  async accept(body) {
+    const { uid } = await auth(body), code = cleanCode(body.code);
+    const [asked, mine, theirs] = await redis(['SISMEMBER', k('r', uid), code], ['SCARD', k('f', uid)], ['SCARD', k('f', code)]);
+    need(asked, 404, 'no_request');
+    need(mine < MAX_FRIENDS && theirs < MAX_FRIENDS, 409, 'full');
+    await link(uid, code);
+    return friendList(uid);
+  },
+  async reject(body) {
+    const { uid } = await auth(body);
+    await redis(['SREM', k('r', uid), cleanCode(body.code)]);
+    return friendList(uid);
+  },
+  async remove(body) {
+    const { uid } = await auth(body), code = cleanCode(body.code);
+    await redis(['SREM', k('f', uid), code], ['SREM', k('f', code), uid]);
+    return friendList(uid);
+  },
+};
+
+async function readBody(req) {
+  if (req.body !== undefined) return typeof req.body === 'string' ? JSON.parse(req.body) : req.body;
+  let raw = '';
+  for await (const chunk of req) { raw += chunk; need(raw.length < 64000, 413, 'too_large'); }
+  return JSON.parse(raw);
+}
+
+module.exports = async (req, res) => {
+  const send = (status, obj) => {
+    res.statusCode = status;
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    res.end(JSON.stringify(obj));
+  };
+  try {
+    need(req.method === 'POST', 405, 'method');
+    let body;
+    try { body = await readBody(req); } catch (e) { if (e instanceof ApiError) throw e; throw new ApiError(400, 'bad_json'); }
+    need(body && typeof body === 'object' && Object.hasOwn(OPS, body.op), 400, 'bad_op');
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'unknown';
+    send(200, await OPS[body.op](body, ip));
+  } catch (e) {
+    if (e instanceof ApiError) return send(e.status, { error: e.code });
+    console.error(e);
+    send(500, { error: 'server' });
+  }
+};

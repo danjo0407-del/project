@@ -359,6 +359,7 @@
         clearTimeout(this.timer);
         this.timer = setTimeout(() => this.push(), 600);
       }
+      Online.changed();
       updateSaveStatus();
     },
     async push() {
@@ -404,6 +405,113 @@
       }
     },
   };
+
+  // ───────── 이름 · 친구 · 서버 저장 (/api) ─────────
+  const ACCOUNT_KEY = 'choice-shooting-arena-account-v1';
+  const NAME_RE = /^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9_]{2,10}$/;
+  const API_ERRORS = {
+    not_configured: '서버 저장소가 아직 연결되지 않았어요.', network: '서버에 연결할 수 없어요. 인터넷을 확인해 주세요.',
+    bad_name: '이름은 한글·영어·숫자 2~10글자로 정해 주세요.', bad_code: '코드가 올바르지 않아요. 다시 확인해 주세요.',
+    unauthorized: '코드가 맞지 않아요. 다시 확인해 주세요.', self: '내 코드예요! 친구의 코드를 넣어 주세요.',
+    no_player: '그 코드를 쓰는 친구를 찾지 못했어요.', already: '이미 친구예요.', full: '친구나 요청이 가득 찼어요.',
+    no_request: '이미 사라진 요청이에요.', too_many: '너무 많이 시도했어요. 잠시 뒤에 다시 해 주세요.',
+  };
+  const Online = {
+    // uid: 친구 코드, key: 이 계정의 비밀 열쇠, rev: 마지막으로 맞춘 서버 저장 버전, dirty: 아직 안 올린 변경 있음
+    acc: { name: '', uid: '', key: '', rev: 0, dirty: false },
+    state: 'none', requests: 0, busy: false, again: false, edits: 0, timer: null,
+    enabled: !(window.claude && typeof window.claude.use === 'function'),
+    loadLocal() {
+      try {
+        const a = JSON.parse(localStorage.getItem(ACCOUNT_KEY));
+        if (a && NAME_RE.test(a.name)) this.acc = { name: a.name, uid: String(a.uid || ''), key: String(a.key || ''), rev: Number(a.rev) || 0, dirty: !!a.dirty };
+      } catch (_) { /* 저장소 사용 불가 */ }
+    },
+    writeLocal() { try { localStorage.setItem(ACCOUNT_KEY, JSON.stringify(this.acc)); } catch (_) { /* 저장소 사용 불가 */ } },
+    async api(op, data, keepalive = false) {
+      let res, out;
+      try {
+        res = await withTimeout(fetch('/api', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive,
+          body: JSON.stringify({ op, uid: this.acc.uid, key: this.acc.key, ...data }),
+        }), 12000);
+        out = await res.json();
+      } catch (_) { throw new Error('network'); }
+      if (!res.ok) throw new Error(out.error || 'server');
+      return out;
+    },
+    errorText: (e) => API_ERRORS[e.message] || '문제가 생겼어요. 잠시 뒤에 다시 해 주세요.',
+    changed() {
+      this.edits++;
+      if (!this.acc.name) return;
+      this.acc.dirty = true; this.writeLocal();
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.sync(), 1500);
+    },
+    adopt(remote, rev) {
+      save = sanitizeSave(remote); Store.writeLocal();
+      this.acc.rev = rev; this.acc.dirty = false; this.writeLocal();
+      applySave();
+    },
+    // 두 기기에서 따로 플레이했으면 더 많이 플레이한 쪽을 남김
+    resolve(remote, rev) {
+      const r = remote ? sanitizeSave(remote) : null;
+      if (r && (r.games > save.games || (r.games === save.games && r.updatedAt >= save.updatedAt))) this.adopt(remote, rev);
+      else { this.acc.rev = rev; this.acc.dirty = true; this.writeLocal(); this.again = true; }
+    },
+    // pull: 바뀐 게 없어도 서버의 최신 기록을 확인
+    async sync(pull = false, keepalive = false) {
+      if (!this.enabled || !this.acc.name) return;
+      if (this.busy) { this.again = true; return; }
+      clearTimeout(this.timer);
+      this.busy = true; this.again = false; this.state = 'saving'; updateSaveStatus();
+      const edits = this.edits, acc = this.acc;
+      try {
+        if (!acc.uid) {
+          const r = await this.api('register', { name: acc.name, save });
+          Object.assign(acc, { uid: r.uid, key: r.key, rev: r.rev, dirty: this.edits !== edits });
+        } else if (acc.dirty || !pull) {
+          const r = await this.api('save', { rev: acc.rev, save }, keepalive);
+          this.requests = r.requests;
+          if (!r.conflict) { acc.rev = r.rev; acc.dirty = this.edits !== edits; }
+          else if (state === 'menu') this.resolve(r.save, r.rev);
+          // 게임 중에는 기록을 바꿔치기하지 않고 로비로 돌아올 때 다시 맞춤
+        } else {
+          const r = await this.api('load');
+          this.requests = r.requests; acc.name = r.name;
+          if (r.save && r.rev !== acc.rev && state === 'menu') {
+            if (this.edits === edits) this.adopt(r.save, r.rev); else this.resolve(r.save, r.rev);
+          }
+        }
+        this.writeLocal();
+        this.state = 'ok';
+      } catch (e) { this.state = e.message === 'not_configured' ? 'none' : 'error'; this.again = false; }
+      this.busy = false;
+      updateSaveStatus(); renderProfile();
+      if (this.again || (acc.dirty && this.edits !== edits)) this.timer = setTimeout(() => this.sync(), 300);
+    },
+    async waitIdle() { while (this.busy) await new Promise((r) => setTimeout(r, 100)); },
+    async rename(name) {
+      if (!NAME_RE.test(name)) throw new Error('bad_name');
+      if (this.enabled && this.acc.uid) await this.api('rename', { name });
+      this.acc.name = name; this.writeLocal(); renderProfile();
+      if (this.enabled && !this.acc.uid) await this.sync();
+    },
+    transferCode() { return this.acc.uid ? `${this.acc.uid}-${this.acc.key.match(/.{1,5}/g).join('-')}` : ''; },
+    async restore(code) {
+      const c = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (c.length !== 28) throw new Error('bad_code');
+      const uid = c.slice(0, 8), key = c.slice(8);
+      await this.waitIdle();
+      const r = await this.api('load', { uid, key });
+      clearTimeout(this.timer);
+      this.acc = { name: r.name, uid, key, rev: r.rev, dirty: false };
+      this.requests = r.requests; this.state = 'ok';
+      this.adopt(r.save, r.rev);
+      renderProfile();
+    },
+  };
+  const cleanInput = (v) => v.normalize('NFC').trim();
 
   // ───────────────────────── 상수/상태 ─────────────────────────
   const WORLD = { w: 2000, h: 1520 };
@@ -2597,7 +2705,7 @@
       for (const { f, rank: r } of standings) {
         const row = document.createElement('div');
         row.className = 'ffa-row' + (f === player ? ' me' : '') + (r <= 3 ? ` r${r}` : '');
-        const cells = [`${r}위`, f === player ? `${f.hero.name} (나)` : f.hero.name, `${f.frags}킬`, `${f.deaths || 0}데스`];
+        const cells = [`${r}위`, f === player ? `${Online.acc.name || f.hero.name} (나)` : f.hero.name, `${f.frags}킬`, `${f.deaths || 0}데스`];
         cells.forEach((t, j) => { const c = document.createElement('span'); c.textContent = t; if (j === 1) c.style.color = f.hero.color; row.appendChild(c); });
         tbl.appendChild(row);
       }
@@ -2876,13 +2984,16 @@
     if (!ui.panel.hidden) renderPanel();
   }
   function updateSaveStatus() {
-    const t = {
+    let t = {
       local: '이 기기에 자동 저장됨',
       connecting: '계정 저장소 연결 중…',
       saving: '계정에 저장 중…',
       cloud: '계정에 자동 저장됨 · 다른 기기에서도 이어서 플레이',
       'cloud-error': '계정 저장 실패 · 이 기기에는 저장됨',
     }[Store.state] || '';
+    if (Online.enabled && Online.acc.name) {
+      t = { saving: '서버에 저장 중…', ok: '서버에 자동 저장됨', error: '서버 연결 안 됨 · 이 기기에는 저장됨' }[Online.state] || t;
+    }
     if (ui.saveStatus) ui.saveStatus.textContent = t;
     const ps = document.getElementById('panelSave');
     if (ps) ps.textContent = t + (save.updatedAt ? ` · 마지막 저장 ${new Date(save.updatedAt).toLocaleString('ko-KR')}` : '');
@@ -3008,6 +3119,7 @@
         <ol class="road-list">${rows}</ol>`;
       return;
     }
+    if (panelKind === 'friends') { renderFriendsPanel(); return; }
     ui.panelTitle.textContent = '기록 · 저장';
     const teamGames = save.wins + save.losses + save.draws;
     const rate = teamGames ? Math.round((save.wins / teamGames) * 100) : 0;
@@ -3026,6 +3138,9 @@
       <ul class="hero-trophies">${heroes}</ul>
       <h2>저장</h2>
       <p class="panel-note" id="panelSave"></p>
+      ${Online.acc.uid ? `<p class="panel-note">다른 기기에서 이어서 하려면 그 기기의 첫 화면에서 이어하기 코드를 넣으세요. 이 코드를 아는 사람은 내 계정을 쓸 수 있으니 친구에게도 알려주지 마세요.</p>
+      <div class="save-actions"><button type="button" data-act="transfer">이어하기 코드 보기</button><button type="button" data-act="restore">다른 계정 이어하기</button></div>
+      <p class="my-code" id="transferCode" hidden></p>` : ''}
       <p class="panel-note">기록은 게임이 끝날 때마다 자동 저장돼요. 다른 곳으로 옮기거나 보관하려면 백업 코드를 쓰세요.</p>
       <div class="save-actions">
         <button type="button" data-act="copy">백업 코드 복사</button>
@@ -3067,6 +3182,15 @@
     if (!b) return;
     const msg = (t) => { const m = document.getElementById('panelMsg'); if (m) m.textContent = t; };
     const act = b.dataset.act;
+    if (act === 'transfer') {
+      const el = document.getElementById('transferCode');
+      el.textContent = Online.transferCode(); el.hidden = false;
+      el.scrollIntoView({ block: 'nearest' });
+      copyText(el.textContent).then((ok) => msg(ok ? '이어하기 코드를 복사했어요. 나만 아는 곳에 보관하세요.' : '위 코드를 적어 두세요.'));
+      return;
+    }
+    if (act === 'restore') { closePanel(); openNameDialog(true); return; }
+    if (b.dataset.friend || act === 'copycode' || act === 'rename' || act === 'friendadd') { friendAction(b, msg); return; }
     if (act === 'evolve') {
       const h = heroById(evoView);
       if (h && evolve(h)) {
@@ -3110,6 +3234,144 @@
       msg('기록을 초기화했어요.');
     }
   });
+
+  // ───── 이름 정하기 / 친구 ─────
+  const copyText = (t) => (navigator.clipboard ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false));
+  const nameUi = { overlay: $('nameOverlay'), form: $('nameForm'), input: $('nameInput'), msg: $('nameMsg'), go: $('nameGo'), swap: $('nameSwap'), title: $('nameTitle'), note: $('nameNote'), cancel: $('nameCancel') };
+  let restoring = false, restoreConfirm = '';
+  function openNameDialog(restore) {
+    restoring = restore; restoreConfirm = '';
+    nameUi.title.textContent = restore ? '이어하기' : '이름을 정해 주세요';
+    nameUi.note.textContent = restore ? '다른 기기의 [기록 · 저장]에서 본 이어하기 코드를 넣어 주세요.' : '친구에게 보이는 이름이에요. 한글·영어·숫자 2~10글자로 정하고, 진짜 이름은 쓰지 마세요.';
+    nameUi.input.value = '';
+    nameUi.input.maxLength = restore ? 40 : 10;
+    nameUi.input.placeholder = restore ? '이어하기 코드' : '게임에서 쓸 이름';
+    nameUi.input.setAttribute('aria-label', nameUi.input.placeholder);
+    nameUi.go.textContent = restore ? '이어하기' : '시작하기';
+    nameUi.swap.textContent = restore ? '새로 시작할래요' : '다른 기기에서 하던 기록이 있어요';
+    nameUi.swap.hidden = !Online.enabled || !!Online.acc.name;
+    nameUi.cancel.hidden = !Online.acc.name;
+    nameUi.msg.textContent = '';
+    nameUi.overlay.hidden = false;
+    if (!isTouch) nameUi.input.focus({ preventScroll: true });
+  }
+  nameUi.swap.addEventListener('click', () => openNameDialog(!restoring));
+  nameUi.cancel.addEventListener('click', () => { nameUi.overlay.hidden = true; });
+  nameUi.form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (nameUi.go.disabled) return;
+    const v = cleanInput(nameUi.input.value);
+    if (restoring && save.games > 0 && restoreConfirm !== v) {
+      restoreConfirm = v;
+      nameUi.msg.textContent = '지금 이 기기의 기록은 불러온 기록으로 바뀌어요. 계속하려면 한 번 더 누르세요.';
+      return;
+    }
+    nameUi.go.disabled = true; nameUi.msg.textContent = restoring ? '불러오는 중…' : '';
+    try {
+      if (restoring) await Online.restore(v);
+      else {
+        if (!NAME_RE.test(v)) throw new Error('bad_name');
+        // 서버를 기다리지 않고 바로 시작 (계정은 뒤에서 만들어짐)
+        Online.acc.name = v; Online.writeLocal(); Online.sync();
+      }
+      nameUi.overlay.hidden = true; nameUi.input.blur();
+      renderProfile();
+    } catch (e) { nameUi.msg.textContent = Online.errorText(e); }
+    nameUi.go.disabled = false;
+  });
+  function renderProfile() {
+    $('profileName').textContent = Online.acc.name || '이름 없음';
+    const badge = $('friendBadge');
+    badge.hidden = !Online.requests; badge.textContent = Online.requests;
+  }
+  const seenText = (t) => {
+    const m = Math.floor((Date.now() - t) / 60000);
+    return m < 5 ? '방금 전 접속' : m < 60 ? `${m}분 전 접속` : m < 1440 ? `${Math.floor(m / 60)}시간 전 접속` : `${Math.floor(m / 1440)}일 전 접속`;
+  };
+  function renderFriendsPanel() {
+    ui.panelTitle.textContent = '친구';
+    const { name, uid } = Online.acc;
+    ui.panelBody.innerHTML = `
+      <h2>내 이름</h2>
+      <div class="friend-form"><input id="renameInput" maxlength="10" autocomplete="off" aria-label="내 이름" /><button type="button" data-act="rename">바꾸기</button></div>
+      ${uid ? `<h2>내 친구 코드</h2>
+      <div class="friend-form"><p class="my-code">${uid}</p><button type="button" data-act="copycode">복사</button></div>
+      <p class="panel-note">친구에게 이 코드를 알려주면 나를 추가할 수 있어요.</p>
+      <h2>친구 추가</h2>
+      <div class="friend-form"><input id="friendInput" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="친구 코드 8글자" aria-label="친구 코드" /><button type="button" data-act="friendadd">추가</button></div>`
+    : '<p class="panel-note">서버에 연결되면 친구 코드가 생기고 친구를 추가할 수 있어요.</p>'}
+      <p class="panel-msg" id="panelMsg" aria-live="polite"></p>
+      <div id="friendLists"></div>`;
+    document.getElementById('renameInput').value = name;
+    if (!uid) return;
+    document.getElementById('friendLists').innerHTML = '<p class="panel-note">친구 목록 불러오는 중…</p>';
+    Online.api('friends').then(renderFriendLists, (e) => {
+      const el = document.getElementById('friendLists');
+      if (el) { el.innerHTML = '<p class="panel-note"></p>'; el.firstChild.textContent = Online.errorText(e); }
+    });
+  }
+  function renderFriendLists({ friends, requests }) {
+    Online.requests = requests.length; renderProfile();
+    const box = document.getElementById('friendLists');
+    if (!box) return;
+    box.textContent = '';
+    const section = (title, people, buttons) => {
+      const h = document.createElement('h2'); h.textContent = `${title} ${people.length}`; box.appendChild(h);
+      const ul = document.createElement('ul'); ul.className = 'friend-list'; box.appendChild(ul);
+      for (const p of people) {
+        const hero = heroById(p.hero) || HEROES[0], li = document.createElement('li');
+        li.style.setProperty('--hc', hero.color);
+        const av = document.createElement('span'); av.className = 'avatar sm'; av.textContent = hero.name[0];
+        const info = document.createElement('span'); info.className = 'friend-info';
+        const nm = document.createElement('b'); nm.textContent = p.name;
+        const sub = document.createElement('small'); sub.textContent = `트로피 ${p.trophies.toLocaleString()} · ${seenText(p.seen)}`;
+        info.append(nm, sub); li.append(av, info);
+        for (const [act, label] of buttons) {
+          const b = document.createElement('button');
+          b.type = 'button'; b.dataset.act = act; b.dataset.friend = p.code; b.textContent = label;
+          b.setAttribute('aria-label', `${p.name} ${label}`);
+          if (act !== 'accept') b.className = 'quiet';
+          li.appendChild(b);
+        }
+        ul.appendChild(li);
+      }
+    };
+    if (requests.length) section('받은 친구 요청', requests, [['accept', '수락'], ['reject', '거절']]);
+    section('내 친구', friends, [['remove', '삭제']]);
+    if (!friends.length) { const p = document.createElement('p'); p.className = 'panel-note'; p.textContent = '아직 친구가 없어요. 친구 코드로 추가해 보세요!'; box.appendChild(p); }
+  }
+  async function friendAction(b, msg) {
+    const act = b.dataset.act;
+    if (act === 'copycode') { msg(await copyText(Online.acc.uid) ? '친구 코드를 복사했어요.' : '코드를 직접 적어 주세요.'); return; }
+    if (act === 'remove' && b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '정말 삭제?'; return; }
+    b.disabled = true;
+    try {
+      if (act === 'rename') {
+        await Online.rename(cleanInput(document.getElementById('renameInput').value));
+        msg('이름을 바꿨어요.');
+      } else if (act === 'friendadd') {
+        const input = document.getElementById('friendInput');
+        const r = await Online.api('add', { code: input.value });
+        input.value = ''; renderFriendLists(r);
+        msg(r.accepted ? '친구가 되었어요!' : '친구 요청을 보냈어요. 상대가 수락하면 친구가 돼요.');
+      } else {
+        renderFriendLists(await Online.api(act, { code: b.dataset.friend }));
+        msg({ accept: '친구가 되었어요!', reject: '요청을 거절했어요.', remove: '친구를 삭제했어요.' }[act]);
+      }
+    } catch (e) { msg(Online.errorText(e)); }
+    b.disabled = false;
+  }
+  ui.panelBody.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Enter' || ev.isComposing) return;
+    if (ev.target.id === 'renameInput' || ev.target.id === 'friendInput') ev.target.nextElementSibling.click();
+  });
+  $('friendButton').addEventListener('click', () => openPanel('friends'));
+  $('profilePill').addEventListener('click', () => openPanel('friends'));
+  // 화면을 떠날 때 바로 저장, 돌아오면 다른 기기에서 한 기록 확인
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { if (Online.acc.dirty) Online.sync(false, true); } else if (state === 'menu') Online.sync(true);
+  });
+  addEventListener('online', () => Online.sync(true));
 
   function togglePause(force) {
     if (state !== 'playing') return;
@@ -3162,7 +3424,7 @@
   const canControl = () => state === 'playing' && !paused && player && player.alive;
 
   addEventListener('keydown', (ev) => {
-    if (ev.target === ui.search) return;
+    if (ev.target.closest && ev.target.closest('input, textarea')) return;
     keys.add(ev.code);
     if (ev.code === 'Escape' && state === 'menu') {
       if (!ui.panel.hidden) closePanel(); else if (!ui.menu.hidden) closePicker();
@@ -3264,7 +3526,7 @@
     Store.commit();
     Music.refresh();
   });
-  ui.restart.addEventListener('click', showLobby);
+  ui.restart.addEventListener('click', () => { showLobby(); Online.sync(true); });
   ui.playButton.addEventListener('click', () => startGame(currentHero()));
   ui.plate.addEventListener('click', openPicker);
   ui.menuClose.addEventListener('click', closePicker);
@@ -3568,7 +3830,7 @@
     ctx.font = 'bold 12px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-    const label = e.isTurret ? '포탑' : e === player ? `${e.hero.name} (나)` : e.hero.name;
+    const label = e.isTurret ? '포탑' : e === player ? `${Online.acc.name || e.hero.name} (나)` : e.hero.name;
     ctx.strokeText(label, cx, y - 6);
     ctx.fillStyle = e.team === 0 ? '#bfdbfe' : '#fecaca';
     ctx.fillText(label, cx, y - 6);
@@ -5483,11 +5745,14 @@
 
   resize();
   Store.loadLocal();
+  Online.loadLocal();
   applySave();
   renderTabs();
   showLobby();
   requestAnimationFrame(frame);
   Store.connect();
+  renderProfile();
+  if (!Online.acc.name) openNameDialog(false); else Online.sync(true);
 
   // 디버그/테스트용 훅
   window.__arena = { get state() { return state; }, get round() { return round; }, get player() { return player; }, get entities() { return entities; }, startGame: (i = 0) => startGame(HEROES[i]), setMode: (m) => { mode = m; }, setMap: (m) => { mapId = m; }, showHero: (i) => setShowcase(HEROES[i]), attack: (e, a, d) => tryAttack(e, a, d), clearWalls: () => { walls = []; }, superAt: (e, a, d) => trySuper(e, a, d), get fields() { return fields; }, get bushes() { return bushes; }, get zonePts() { return zonePts; }, get fighters() { return fighters; }, MAPS, buildLayout, get save() { return save; }, showLobby, tryTech: (e, a) => tryTech(e, a), tryEvo: (e, a) => tryEvo(e, a), tryAwaken: (e, a) => tryAwaken(e, a), buySkin: (i, id) => buySkin(HEROES[i], id), skinThumb: (i, id) => (R3 && R3.skinThumb ? R3.skinThumb(HEROES[i], id) : null), _setRound: (r) => { round = r; startRound(); }, evolve: (i) => evolve(HEROES[i]), openPanel, renderLobby, _kill: (e) => kill(e, null), get teamKills() { return teamKills; }, HEROES };
