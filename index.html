@@ -139,6 +139,7 @@
           <h1 id="resultTitle">아레나 클리어</h1>
           <p id="resultBody">점수 0</p>
           <p id="resultTrophy" class="result-trophy"></p>
+          <button id="againButton" type="button" hidden>한 판 더</button>
           <button id="restartButton" type="button">로비로</button>
         </div>
       </section>
@@ -163,6 +164,13 @@
             <button type="button" id="nameCancel">취소</button>
           </div>
         </form>
+      </section>
+      <section class="overlay" id="netOverlay" hidden>
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="netTitle">
+          <h1 id="netTitle"></h1>
+          <p id="netText" aria-live="polite"></p>
+          <div class="net-buttons" id="netButtons"></div>
+        </div>
       </section>
     </main>
 

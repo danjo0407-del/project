@@ -703,3 +703,11 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   .lobby-pills { margin-top: 10px; }
   .profile-pill { flex: 0 1 auto; }
 }
+
+/* ───────── 친구 대전 ───────── */
+#netOverlay { z-index: 25; }
+.net-buttons { display: grid; gap: 8px; }
+.net-buttons button { min-height: 48px; border: 0; border-radius: 10px; background: #3b82f6; color: #fff; font: inherit; font-weight: 700; cursor: pointer; }
+.net-buttons button.quiet { background: #334155; }
+#againButton[hidden] { display: none; }
+#againButton { margin-right: 8px; }

@@ -3,11 +3,14 @@
 //   u:<코드>  이름, 이어하기 열쇠의 해시, 친구에게 보이는 요약
 //   s:<코드>  저장 데이터와 버전(rev)
 //   f:<코드>  친구 목록      r:<코드>  받은 친구 요청
+// 대전 초대(inv)와 연결 정보(sig)는 u:<코드> 안의 우편함 칸에 잠깐 넣어 두고, 상대가 poll로 가져감
 const crypto = require('node:crypto');
 
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 헷갈리는 0/O, 1/I 제외
 const NAME_RE = /^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9_]{2,10}$/;
 const CODE_RE = /^[A-HJ-NP-Z2-9]{8}$/;
+const MAIL_TTL = 60000, MAX_SIGNAL = 12000;
+const MATCH_KINDS = ['duel', 'coop', 'versus'], SIGNALS = ['accept', 'decline', 'answer', 'cancel'];
 const MAX_SAVE = 24000, MAX_FRIENDS = 50, MAX_REQUESTS = 50;
 
 const k = (type, id) => `csa:${type}:${id}`;
@@ -61,12 +64,20 @@ function cleanSave(save) {
   return { data, trophies, hero };
 }
 
-async function auth(body) {
+async function auth(body, ...fields) {
   const uid = cleanCode(body.uid);
-  const [name, hash] = (await redis(['HMGET', k('u', uid), 'name', 'hash']))[0];
+  const [name, hash, ...rest] = (await redis(['HMGET', k('u', uid), 'name', 'hash', ...fields]))[0];
   const given = Buffer.from(sha(String(body.key || '')));
   need(hash && crypto.timingSafeEqual(Buffer.from(hash), given), 401, 'unauthorized');
-  return { uid, name };
+  return { uid, name, rest };
+}
+const mail = (raw) => {
+  const m = raw ? JSON.parse(raw) : null;
+  return m && Date.now() - m.at < MAIL_TTL ? m : null;
+};
+async function needFriend(uid, code) {
+  const [ok] = await redis(['SISMEMBER', k('f', uid), code]);
+  need(ok, 403, 'not_friend');
 }
 
 // 다른 기기가 먼저 저장했으면(rev 불일치) 덮어쓰지 않고 그쪽 데이터를 돌려줌
@@ -156,6 +167,32 @@ const OPS = {
     const { uid } = await auth(body), code = cleanCode(body.code);
     await redis(['SREM', k('f', uid), code], ['SREM', k('f', code), uid]);
     return friendList(uid);
+  },
+  // 로비에서 몇 초마다 부르므로 Redis 명령을 하나만 씀
+  async poll(body) {
+    const { uid, rest } = await auth(body, 'inv', 'sig');
+    if (body.seen) await redis(['HSET', k('u', uid), 'seen', Date.now()]);
+    return { inv: mail(rest[0]), sig: mail(rest[1]) };
+  },
+  async invite(body) {
+    const { uid, name } = await auth(body), code = cleanCode(body.code);
+    need(MATCH_KINDS.includes(body.kind), 400, 'bad_kind');
+    await needFriend(uid, code);
+    await limit('inv', uid, 60, 3600);
+    const id = randomCode(12);
+    await redis(['HSET', k('u', code), 'inv', JSON.stringify({ id, from: uid, name, kind: body.kind, at: Date.now() })]);
+    return { id };
+  },
+  async signal(body) {
+    const { uid } = await auth(body), code = cleanCode(body.code);
+    need(SIGNALS.includes(body.type) && /^[A-Z0-9]{12}$/.test(body.id), 400, 'bad_signal');
+    const sdp = typeof body.sdp === 'string' ? body.sdp : '';
+    need(sdp.length <= MAX_SIGNAL, 413, 'bad_signal');
+    await needFriend(uid, code);
+    await redis(['HSET', k('u', code), 'sig', JSON.stringify({ id: body.id, from: uid, type: body.type, sdp, at: Date.now() })],
+      // 대답했거나 취소된 초대는 다시 뜨지 않게 지움 (답신 'answer'는 이미 지워진 뒤라 상관없음)
+      ['HDEL', k('u', body.type === 'cancel' ? code : uid), 'inv']);
+    return { ok: true };
   },
 };
 

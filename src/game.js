@@ -410,6 +410,7 @@
   const ACCOUNT_KEY = 'choice-shooting-arena-account-v1';
   const NAME_RE = /^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9_]{2,10}$/;
   const API_ERRORS = {
+    not_friend: '서로 친구일 때만 초대할 수 있어요.',
     not_configured: '서버 저장소가 아직 연결되지 않았어요.', network: '서버에 연결할 수 없어요. 인터넷을 확인해 주세요.',
     bad_name: '이름은 한글·영어·숫자 2~10글자로 정해 주세요.', bad_code: '코드가 올바르지 않아요. 다시 확인해 주세요.',
     unauthorized: '코드가 맞지 않아요. 다시 확인해 주세요.', self: '내 코드예요! 친구의 코드를 넣어 주세요.',
@@ -536,7 +537,7 @@
   let paused = false;
   let round = 1, score = 0, kills = 0, now = 0;
   let mode = 'arena'; // arena | team | zone | ffa
-  let teamKills = [0, 0], teamTime = TEAM_TIME;
+  let teamKills = [0, 0], teamTime = TEAM_TIME, teamTarget = TEAM_TARGET;
   let zonePts = [0, 0], zoneOwner = -1, fighters = [];
   let banner = { text: '', sub: '', t: 0 };
   let flashT = 0, camPunch = 0; // 궁극기 화면 번쩍임 / 카메라 줌 펀치
@@ -1306,6 +1307,7 @@
   }
 
   function tryAttack(e, ang, aimDist) {
+    if (Net.guest) return Net.act('attack', ang, aimDist);
     if (!e.alive || e.ammo < 1 || e.cd > 0 || e.dashT > 0 || e.stunT > 0) return false;
     const atk = e.hero.atk;
     e.ammo -= 1; e.cd = e.frenzyT > 0 ? 0.16 : 0.32; e.lastAttack = now;
@@ -1333,6 +1335,7 @@
   }
 
   function trySuper(e, ang, aimDist) {
+    if (Net.guest) return Net.act('super', ang, aimDist);
     if (!e.alive || e.charge < 1 || e.dashT > 0 || e.stunT > 0) return false;
     e.charge = 0; e.lastAttack = now; e.aim = ang;
     const atk = e.hero.atk, sup = e.hero.sup;
@@ -1722,6 +1725,7 @@
   function evoCdOf(e) { return EVO_SKILLS[e.evoSkill].cd * (e.awakened ? 0.7 : 1); }
   // ───── 각성 기술 (최종 진화) ─────
   function tryAwaken(e, ang) {
+    if (Net.guest) return Net.act('awaken', ang);
     if (!e || !e.alive || !e.awakenSkill || e.awCd > 0 || e.stunT > 0 || e.dashT > 0) return false;
     const A = AWAKEN_SKILLS[e.awakenSkill], base = e.hero.atk.dmg * e.hero.atk.count;
     const foes = entities.filter((o) => o.alive && o.team !== e.team && !o.isTurret && canSee(e, o));
@@ -1824,6 +1828,7 @@
   }
 
   function tryEvo(e, ang) {
+    if (Net.guest) return Net.act('evo', ang);
     if (!e || !e.alive || !e.evoSkill || e.evoCd > 0 || e.stunT > 0 || e.dashT > 0) return false;
     const S = EVO_SKILLS[e.evoSkill], base = e.hero.atk.dmg * e.hero.atk.count;
     e.evoCd = evoCdOf(e);
@@ -1879,6 +1884,7 @@
   }
 
   function tryTech(e, ang) {
+    if (Net.guest) return Net.act('tech', ang);
     const T = techOf(e);
     if (!T || !e.alive || e.isTurret || e.techCd > 0 || e.stunT > 0 || e.dashT > 0 || e.jumpT > 0) return false;
     e.techCd = T.cd; e.aim = ang; e.lastAttack = now;
@@ -2015,7 +2021,9 @@
     target.hp -= amount;
     target.lastHurt = now;
     target.flash = 0.12;
-    floatText(target.x + rand(-10, 10), target.y - target.r - 10, String(amount), target === player ? '#fca5a5' : '#fff');
+    const label = floatText(target.x + rand(-10, 10), target.y - target.r - 10, String(amount), target === player ? '#fca5a5' : '#fff');
+    label.who = target; label.by = src;
+    Net.credit(src, amount / 10);
     if (src && src.alive && !noCharge && !src.isTurret) src.charge = Math.min(1, src.charge + amount / src.chargeNeed);
     if (src === player || (src && src.owner === player)) score += amount / 10;
     if (target === player) cam.shake = Math.min(12, cam.shake + 5);
@@ -2058,13 +2066,16 @@
 
   // ───────────────────────── 이펙트 ─────────────────────────
   function burst(x, y, color, n) {
+    if (Net.host && state === 'playing') Net.outBurst.push([Math.round(x), Math.round(y), color, n]);
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, s = rand(60, 260);
       effects.push({ kind: 'spark', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, t: 0, dur: rand(0.3, 0.6), color, size: rand(2, 5) });
     }
   }
   function floatText(x, y, text, color) {
-    texts.push({ x, y, text, color, t: 0, dur: 0.8 });
+    const t = { x, y, text, color, t: 0, dur: 0.8 };
+    texts.push(t);
+    return t;
   }
 
   // ───────────────────────── 업데이트 ─────────────────────────
@@ -2152,6 +2163,7 @@
 
     let mx = 0, my = 0;
     if (e === player) [mx, my] = playerInput();
+    else if (e.remote) [mx, my] = Net.remoteInput(e, dt);
     else if (e.isBot) [mx, my] = unstick(e, ...botThink(e, dt), dt);
     moveEntity(e, mx, my, dt);
   }
@@ -2459,8 +2471,8 @@
         score += 50;
         SFX.heal();
         orbs.splice(i, 1);
-      } else if (mode !== 'arena' && entities.some((b) => b.isBot && b.alive && !b.isClone && dist(o, b) < 42)) {
-        const b = entities.find((x) => x.isBot && x.alive && !x.isClone && dist(o, x) < 42);
+      } else if (mode !== 'arena' && entities.some((b) => (b.isBot || b.remote) && b.alive && !b.isClone && dist(o, b) < 42)) {
+        const b = entities.find((x) => (x.isBot || x.remote) && x.alive && !x.isClone && dist(o, x) < 42);
         const heal = Math.round(b.maxHp * 0.22);
         b.hp = Math.min(b.maxHp, b.hp + heal); b.charge = Math.min(1, b.charge + 0.15);
         floatText(b.x, b.y - 40, '+' + heal, '#4ade80');
@@ -2538,7 +2550,7 @@
       }
       if (mode === 'zone') updateZone(dt);
       const over = teamTime <= 0
-        || (mode === 'team' && (teamKills[0] >= TEAM_TARGET || teamKills[1] >= TEAM_TARGET))
+        || (mode === 'team' && (teamKills[0] >= teamTarget || teamKills[1] >= teamTarget))
         || (mode === 'zone' && (zonePts[0] >= ZONE_TARGET || zonePts[1] >= ZONE_TARGET))
         || (mode === 'ffa' && fighters.some((f) => f.frags >= FFA_TARGET));
       if (over) endTeamGame();
@@ -2594,12 +2606,19 @@
     }
   }
 
-  function startTeamGame(hero) {
+  function resetBattle() {
     round = 1; score = 0; kills = 0; now = 0;
     teamKills = [0, 0]; zonePts = [0, 0]; zoneOwner = -1; roundClearT = 0;
-    teamTime = mode === 'ffa' ? FFA_TIME : mode === 'zone' ? ZONE_TIME : TEAM_TIME;
+    const duel = Net.ready && Net.kind === 'duel';
+    teamTarget = duel ? DUEL_TARGET : TEAM_TARGET;
+    teamTime = mode === 'ffa' ? FFA_TIME : mode === 'zone' ? ZONE_TIME : duel ? DUEL_TIME : TEAM_TIME;
     entities = []; projectiles = []; fields = []; effects = []; texts = []; orbs = []; timers = [];
-    generateMap((Math.random() * 1e9) | 0);
+  }
+  function startTeamGame(hero) {
+    resetBattle();
+    const seed = (Math.random() * 1e9) | 0;
+    if (Net.host) Net.seed = seed;
+    generateMap(seed);
     const pool = HEROES.filter((h) => h !== hero).sort(() => Math.random() - 0.5);
     const botOpts = { isBot: true, hpMul: 1, dmgMul: 0.75, rate: 0.95, inacc: 0.28 };
     if (mode === 'ffa') {
@@ -2622,8 +2641,10 @@
       for (let team = 0; team < 2; team++) {
         for (let slot = team === 0 ? 1 : 0; slot < 3; slot++) {
           const p = spawnPoint(team, slot);
-          const e = makeEntity(pool.pop(), team, p.x, p.y, botOpts);
-          applyEvo(e, botEvoLevel());
+          const friend = Net.host && team === NET_KINDS[Net.kind].friendTeam && slot === (team === 0 ? 1 : 0);
+          if (Net.host && Net.kind === 'duel' && !friend) continue;
+          const e = friend ? Net.addFriend(team, slot, p) : makeEntity(pool.pop(), team, p.x, p.y, botOpts);
+          if (!friend) applyEvo(e, botEvoLevel());
           e.slot = slot;
           entities.push(e);
         }
@@ -2631,6 +2652,12 @@
     }
     fighters = entities.slice();
     for (const f of fighters) { f.frags = 0; f.deaths = 0; f.fragAt = 0; }
+    if (Net.host) player.nick = Online.acc.name;
+    enterBattle(hero);
+  }
+  function enterBattle(hero) {
+    ui.pause.textContent = Net.ready ? '✕' : 'II';
+    ui.pause.setAttribute('aria-label', Net.ready ? '대전에서 나가기' : '일시정지');
     ui.hero.textContent = hero.name;
     ui.menu.hidden = true;
     ui.result.hidden = true;
@@ -2642,7 +2669,8 @@
     state = 'playing';
     Music.duck(false);
     Music.play('battle');
-    banner = mode === 'zone' ? { text: '점령전', sub: `가운데 구역을 지켜 ${ZONE_TARGET}점을 먼저 모으세요`, t: 2.5 }
+    banner = Net.ready ? { text: NET_KINDS[Net.kind].name, sub: NET_KINDS[Net.kind].sub, t: 2.5 }
+      : mode === 'zone' ? { text: '점령전', sub: `가운데 구역을 지켜 ${ZONE_TARGET}점을 먼저 모으세요`, t: 2.5 }
       : mode === 'ffa' ? { text: '개인전 난투', sub: `모두가 적! ${FFA_TARGET}킬을 먼저 달성하세요`, t: 2.5 }
       : { text: '3대3 팀전', sub: `먼저 ${TEAM_TARGET}킬을 달성하는 팀이 승리`, t: 2.5 };
     SFX.round();
@@ -2657,10 +2685,11 @@
     }
     else teamKills[e.team === 0 ? 1 : 0] += 1;
     if (killer === player) { kills++; score += 300; SFX.kill(); }
-    if (e.team !== 0) orbs.push({ x: e.x, y: e.y, t: 0 });
+    Net.credit(killer, 300, true);
+    if (e.team !== 0 || Net.host) orbs.push({ x: e.x, y: e.y, t: 0 });
     if (e === player) { SFX.lose(); cam.shake = 10; }
     if (mode === 'ffa') { if (e === player || killer === player) floatText(e.x, e.y - 60, e === player ? '쓰러짐' : '처치!', e === player ? '#fca5a5' : '#fde047'); }
-    else floatText(e.x, e.y - 60, e.team === 0 ? '아군 쓰러짐' : '처치!', e.team === 0 ? '#fca5a5' : '#fde047');
+    else floatText(e.x, e.y - 60, e.team === 0 ? '아군 쓰러짐' : '처치!', e.team === 0 ? '#fca5a5' : '#fde047').ko = e.team;
     const wait = mode === 'ffa' ? FFA_RESPAWN : RESPAWN;
     e.respawnAt = now + wait;
     timers.push({ t: wait, fn: () => respawn(e) });
@@ -2675,7 +2704,7 @@
       stunT: 0, kbx: 0, kby: 0, counterT: 0, jumpT: 0, invulnT: 0,
     });
     entities.push(e);
-    effects.push({ kind: 'ring', x: e.x, y: e.y, r: 10, maxR: 60, t: 0, dur: 0.4, color: TEAM_COLOR[e.team] });
+    effects.push({ kind: 'ring', x: e.x, y: e.y, r: 10, maxR: 60, t: 0, dur: 0.4, color: TEAM_COLOR[e.team], team: e.team });
     if (e.awakened) { e.charge = Math.max(e.charge, 0.5); fx({ kind: 'pillar', x: e.x, y: e.y, dur: 0.9, color: '#facc15', w: 46 }); }
     if (e === player) banner = { text: '부활!', sub: '', t: 0.8 };
   }
@@ -2693,6 +2722,7 @@
 
   function endTeamGame() {
     if (state !== 'playing') return;
+    if (Net.ready) { Net.finish(); return; }
     if (mode === 'ffa') {
       const standings = ffaStandings();
       const rank = ffaRankOf(player);
@@ -2887,6 +2917,536 @@
     ui.resultTrophy.className = 'result-trophy' + (d > 0 ? ' up' : d < 0 ? ' down' : '');
   }
 
+
+  // ───────────────────────── 친구 대전 (WebRTC) ─────────────────────────
+  // 초대한 쪽(host)이 경기를 계산하고, 초대받은 쪽(guest)은 조작을 보내고 받은 상태를 그림.
+  // 서버는 초대와 연결 정보 교환만 맡고, 경기 데이터는 두 기기 사이를 바로 오감.
+  const NET_VERSION = 1;
+  const DUEL_TARGET = 5, DUEL_TIME = 120;
+  const NET_KINDS = {
+    duel: { name: '1대1 대결', sub: `둘이서만! 먼저 ${DUEL_TARGET}킬`, friendTeam: 1 },
+    coop: { name: '3대3 같은 편', sub: `친구와 한 팀으로 먼저 ${TEAM_TARGET}킬`, friendTeam: 0 },
+    versus: { name: '3대3 상대 편', sub: `친구와 다른 팀으로 먼저 ${TEAM_TARGET}킬`, friendTeam: 1 },
+  };
+  const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+  // 매 프레임 줄어드는 값: 받는 쪽도 스스로 줄이므로 예상과 달라질 때만 보냄
+  const NET_TIMERS = new Set(['cd', 'techCd', 'evoCd', 'awCd', 'flash', 'shieldT', 'slowT', 'stunT', 'invulnT', 'counterT', 'jumpT', 'cloakT', 'frenzyT', 'burnT', 'frozenT', 'mirrorT', 'giantT', 'dashT']);
+  const ENT_ONCE = ['team', 'isTurret', 'isClone', 'isBot', 'skin', 'evo', 'evoSkill', 'awakenSkill', 'awakened', 'passive', 'maxAmmo', 'nick'];
+  const ENT_LIVE = ['x', 'y', 'vx', 'vy', 'aim', 'hp', 'maxHp', 'r', 'alive', 'charge', 'ammo', 'reloadT', 'inBush', 'lastAttack', 'lastShot', 'techPose', 'techT0', 'techDur', 'respawnAt', 'kbx', 'kby', 'netKills', 'netScore', ...NET_TIMERS];
+  const SHOT_ONCE = ['kind', 'color', 'team', 'lob', 'x0', 'y0', 'tx', 'ty', 't', 'dur', 'radius', 'palm', 'x', 'y', 'vx', 'vy', 'r'];
+  const INTERP = 0.075;
+  const netRound = (key, v) => {
+    if (typeof v !== 'number') return v === undefined ? null : v;
+    if (key === 'vx' || key === 'vy' || key === 'kbx' || key === 'kby') return Math.round(v / 10) * 10;
+    if (key === 'x' || key === 'y' || key === 'hp') return Math.round(v * 10) / 10;
+    return Math.round((NET_TIMERS.has(key) ? Math.max(0, v) : v) * 100) / 100;
+  };
+
+  const Net = {
+    role: null, kind: 'duel', peer: null, pc: null, dc: null, ready: false, silence: 0, again: [false, false],
+    invite: null, handled: new Set(), pollTimer: null, waitTimer: null, polling: false, fast: false, seenAt: 0, activeAt: Date.now(), errors: 0,
+    get guest() { return this.role === 'guest' && this.ready; },
+    get host() { return this.role === 'host' && this.ready; },
+
+    // ───── 안내 창 ─────
+    dialog(title, text, buttons) {
+      $('netTitle').textContent = title; $('netText').textContent = text;
+      const box = $('netButtons'); box.textContent = '';
+      for (const [label, fn, quiet] of buttons) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.textContent = label; if (quiet) b.className = 'quiet';
+        b.addEventListener('click', fn); box.appendChild(b);
+      }
+      $('netOverlay').hidden = false;
+    },
+    closeDialog() { $('netOverlay').hidden = true; },
+    fail(text) { this.reset(); this.dialog('친구 대전', text, [['확인', () => this.closeDialog()]]); },
+
+    // ───── 초대 ─────
+    choose(peer) {
+      if (!window.RTCPeerConnection) { this.fail('이 브라우저에서는 친구 대전을 할 수 없어요.'); return; }
+      if (this.role) return;
+      this.dialog(`${peer.name}님과 같이 하기`, '어떤 경기를 할까요? 맵은 로비에서 고른 맵이에요.', [
+        ...Object.entries(NET_KINDS).map(([kind, K]) => [K.name, () => this.sendInvite(peer, kind)]),
+        ['취소', () => this.closeDialog(), true],
+      ]);
+    },
+    async sendInvite(peer, kind) {
+      this.role = 'host'; this.kind = kind; this.peer = peer; this.invite = null;
+      this.dialog(NET_KINDS[kind].name, `${peer.name}님에게 초대를 보내는 중…`, [['취소', () => this.cancel(), true]]);
+      try {
+        const { id } = await Online.api('invite', { code: peer.code, kind });
+        if (this.role !== 'host' || this.peer !== peer) return;
+        this.invite = id;
+      } catch (e) { this.fail(Online.errorText(e)); return; }
+      $('netText').textContent = `${peer.name}님의 대답을 기다리는 중…\n친구가 게임 로비에 있어야 초대가 보여요.`;
+      this.expire(60000, `${peer.name}님이 대답하지 않았어요.`);
+      this.setFast(true);
+    },
+    signal(type, sdp) { return Online.api('signal', { code: this.peer.code, id: this.invite, type, sdp }); },
+    cancel() {
+      if (this.peer && this.invite) this.signal('cancel').catch(() => {});
+      this.reset(); this.closeDialog();
+    },
+    expire(ms, text) {
+      clearTimeout(this.waitTimer);
+      this.waitTimer = setTimeout(() => { if (!this.ready) { if (this.role === 'host' && this.invite) this.signal('cancel').catch(() => {}); this.fail(text); } }, ms);
+    },
+    NO_ROUTE: '두 기기를 연결하지 못했어요. 같은 와이파이에 연결한 뒤 다시 해 보세요.',
+
+    // ───── 우편함 확인 ─────
+    setFast(on) { this.fast = on; this.schedule(on ? 300 : 0); },
+    schedule(ms) {
+      clearTimeout(this.pollTimer);
+      this.pollTimer = setTimeout(() => this.poll(), ms || (this.fast ? 1200 : Math.min(60000, 5000 * 2 ** this.errors)));
+    },
+    async poll() {
+      const idle = Date.now() - this.activeAt > 600000;
+      if (!Online.enabled || !Online.acc.uid || this.ready || this.polling || (!this.fast && (document.hidden || idle || state !== 'menu'))) { this.schedule(); return; }
+      this.polling = true;
+      const seen = Date.now() - this.seenAt > 60000;
+      try {
+        const r = await Online.api('poll', { seen });
+        this.errors = 0;
+        if (seen) this.seenAt = Date.now();
+        if (r.sig) await this.onSignal(r.sig);
+        if (r.inv) this.onInvite(r.inv);
+      } catch (_) { this.errors = Math.min(4, this.errors + 1); }
+      this.polling = false;
+      this.schedule();
+    },
+    onInvite(inv) {
+      if (this.handled.has(inv.id) || !NET_KINDS[inv.kind] || state !== 'menu') return;
+      const crossed = this.role === 'host' && !this.pc && this.peer.code === inv.from;
+      if (this.role && !crossed) return;
+      // 서로 동시에 초대했으면 코드가 뒤인 쪽이 상대의 초대를 받아들임
+      if (crossed && Online.acc.uid < inv.from) return;
+      this.handled.add(inv.id);
+      const peer = { code: inv.from, name: inv.name };
+      if (crossed) { this.reset(); this.accept(inv, peer); return; }
+      this.incoming = inv.id;
+      SFX.round();
+      this.dialog('친구의 초대', `${inv.name}님이 ${NET_KINDS[inv.kind].name}에 초대했어요!\n${NET_KINDS[inv.kind].sub}`, [
+        ['수락', () => this.accept(inv, peer)],
+        ['거절', () => { this.incoming = null; this.closeDialog(); Online.api('signal', { code: inv.from, id: inv.id, type: 'decline' }).catch(() => {}); }, true],
+      ]);
+    },
+    async onSignal(sig) {
+      const key = sig.id + sig.type;
+      if (this.handled.has(key)) return;
+      if (sig.type === 'cancel' && (sig.id === this.incoming || (this.role === 'guest' && sig.id === this.invite))) {
+        this.handled.add(key); this.handled.add(sig.id); this.incoming = null; this.fail('친구가 초대를 취소했어요.'); return;
+      }
+      if (sig.type === 'cancel') { this.handled.add(sig.id); return; }
+      if (!this.role || sig.id !== this.invite || sig.from !== this.peer.code) return;
+      this.handled.add(key);
+      try {
+        if (sig.type === 'decline') this.fail(`${this.peer.name}님이 지금은 할 수 없대요.`);
+        else if (sig.type === 'accept' && this.role === 'host' && !this.pc) {
+          $('netText').textContent = '친구와 연결하는 중…';
+          this.expire(30000, this.NO_ROUTE);
+          const pc = this.openPeer();
+          pc.ondatachannel = (ev) => this.useChannel(ev.channel);
+          await pc.setRemoteDescription({ type: 'offer', sdp: sig.sdp });
+          await pc.setLocalDescription(await pc.createAnswer());
+          await this.gathered(pc);
+          if (this.pc === pc) { await this.signal('answer', pc.localDescription.sdp); this.fast = false; }
+        } else if (sig.type === 'answer' && this.role === 'guest' && this.pc) {
+          await this.pc.setRemoteDescription({ type: 'answer', sdp: sig.sdp });
+          this.fast = false;
+        }
+      } catch (_) { this.fail(this.NO_ROUTE); }
+    },
+    async accept(inv, peer) {
+      this.incoming = null;
+      if (!window.RTCPeerConnection) { this.fail('이 브라우저에서는 친구 대전을 할 수 없어요.'); return; }
+      this.role = 'guest'; this.kind = inv.kind; this.peer = peer; this.invite = inv.id;
+      this.dialog(NET_KINDS[inv.kind].name, `${peer.name}님과 연결하는 중…`, [['취소', () => this.cancel(), true]]);
+      this.expire(35000, this.NO_ROUTE);
+      try {
+        const pc = this.openPeer();
+        this.useChannel(pc.createDataChannel('game'));
+        await pc.setLocalDescription(await pc.createOffer());
+        await this.gathered(pc);
+        if (this.pc !== pc) return;
+        await this.signal('accept', pc.localDescription.sdp);
+        this.setFast(true);
+      } catch (e) { if (this.role) this.fail(API_ERRORS[e.message] || this.NO_ROUTE); }
+    },
+
+    // ───── 연결 ─────
+    openPeer() {
+      const pc = this.pc = new RTCPeerConnection({ iceServers: ICE });
+      pc.onconnectionstatechange = () => {
+        if (this.pc !== pc || !['failed', 'closed'].includes(pc.connectionState)) return;
+        if (this.ready) this.lost('친구와 연결이 끊겼어요.'); else this.fail(this.NO_ROUTE);
+      };
+      return pc;
+    },
+    gathered(pc) {
+      return new Promise((done) => {
+        if (pc.iceGatheringState === 'complete') { done(); return; }
+        const t = setTimeout(done, 2500);
+        pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); done(); } });
+      });
+    },
+    useChannel(dc) {
+      this.dc = dc;
+      dc.onopen = () => {
+        if (this.dc !== dc) return;
+        const h = currentHero();
+        this.send({ t: 'hello', v: NET_VERSION, name: Online.acc.name, hero: h.id, evo: evoLevel(h), skin: skinOf(h) });
+      };
+      dc.onmessage = (ev) => {
+        if (this.dc !== dc) return;
+        let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
+        this.silence = 0;
+        this.receive(m);
+      };
+      dc.onclose = () => { if (this.dc === dc && this.ready) this.lost('친구와 연결이 끊겼어요.'); };
+    },
+    send(m) { if (this.dc && this.dc.readyState === 'open') this.dc.send(JSON.stringify(m)); },
+    reset() {
+      clearTimeout(this.waitTimer);
+      const { pc, dc } = this;
+      this.role = this.peer = this.pc = this.dc = this.invite = this.remote = null;
+      this.ready = this.fast = false; this.again = [false, false]; this.leaveAt = 0;
+      $('againButton').hidden = true;
+      // 마지막 메시지가 나갈 시간을 준 뒤 닫음
+      if (pc) setTimeout(() => { if (dc) dc.close(); pc.close(); }, 300);
+    },
+    leave() { if (this.role) { this.send({ t: 'bye' }); this.reset(); } this.closeDialog(); },
+    lost(text) {
+      this.reset();
+      if (state === 'playing') { state = 'result'; Music.play('menu'); }
+      if (state === 'result') { ui.result.hidden = true; this.dialog('친구 대전', text, [['로비로', () => { this.closeDialog(); showLobby(); Online.sync(true); }]]); }
+      else this.dialog('친구 대전', text, [['확인', () => this.closeDialog()]]);
+    },
+    receive(m) {
+      if (m.t === 'bye') { this.lost('친구가 나갔어요.'); return; }
+      if (m.t === 'hello') {
+        if (m.v !== NET_VERSION) { this.fail('게임 버전이 서로 달라요. 두 기기 모두 새로고침해 주세요.'); return; }
+        clearTimeout(this.waitTimer);
+        const hero = heroById(m.hero) || HEROES[0];
+        this.friend = {
+          hero, name: NAME_RE.test(m.name) ? m.name : '친구',
+          evo: clamp(Math.floor(Number(m.evo)) || 1, 1, EVO_MAX), skin: skinById(m.skin).id,
+        };
+        this.ready = true; this.silence = 0;
+        if (this.role === 'host') { this.closeDialog(); this.startMatch(); }
+        return;
+      }
+      if (!this.ready) return;
+      if (m.t === 'again') { this.again[1] = true; if (!this.again[0]) $('againButton').textContent = '한 판 더 (친구가 기다려요)'; this.tryAgain(); return; }
+      if (this.role === 'host') {
+        const r = this.remote;
+        if (!r || state !== 'playing') return;
+        if (m.t === 'i') { r.mx = clamp(Number(m.x) || 0, -1, 1); r.my = clamp(Number(m.y) || 0, -1, 1); r.aim = Number(m.a) || 0; r.ack = m.s; r.age = 0; }
+        else if (m.t === 'a') this.remoteAct(r.e, m.k, Number(m.a) || 0, clamp(Number(m.d) || 0, 0, 2000));
+      } else if (m.t === 'start') this.guestStart(m);
+      else if (m.t === 's' && state === 'playing') this.applySnapshot(m);
+      else if (m.t === 'end' && state === 'playing') { this.setKills(m.g); this.finish(); }
+    },
+    // 결과 화면에서 둘 다 누르면 같은 연결로 다시 시작
+    tryAgain() { if (this.again[0] && this.again[1] && this.role === 'host' && state === 'result') this.startMatch(); },
+    askAgain() { this.again[0] = true; this.send({ t: 'again' }); $('againButton').textContent = '친구를 기다리는 중…'; this.tryAgain(); },
+
+    // ───── host: 경기 계산 + 상태 보내기 ─────
+    startMatch() {
+      this.again = [false, false];
+      mode = 'team';
+      this.ids = 0; this.shadows = [new Map(), new Map(), new Map(), new Map()];
+      this.outFx = []; this.outBurst = []; this.sentFx = new WeakSet(); this.sentWalls = null; this.sendT = 0;
+      startTeamGame(currentHero());
+      this.sentWalls = walls;
+      this.send({ t: 'start', kind: this.kind, map: mapId, seed: this.seed, me: this.id(this.remote.e), team: this.remote.e.team });
+      this.sendSnapshot();
+    },
+    // startTeamGame이 경기에 넣을 친구 캐릭터를 만들 때 부름
+    addFriend(team, slot, p) {
+      const F = this.friend, e = makeEntity(F.hero, team, p.x, p.y);
+      applyEvo(e, F.evo);
+      e.skin = F.skin; e.nick = F.name; e.remote = true;
+      this.remote = { e, mx: 0, my: 0, aim: e.aim, ack: 0, age: 0 };
+      return e;
+    },
+    remoteInput(e, dt) {
+      const r = this.remote;
+      r.age += dt; e.aim = r.aim;
+      return r.age > 0.4 ? [0, 0] : [r.mx, r.my];
+    },
+    remoteAct(e, kind, ang, d) {
+      if (!e.alive) return;
+      if (kind === 'attack') tryAttack(e, ang, d);
+      else if (kind === 'super') trySuper(e, ang, d);
+      else if (kind === 'tech') tryTech(e, ang);
+      else if (kind === 'evo') tryEvo(e, ang);
+      else if (kind === 'awaken') tryAwaken(e, ang);
+    },
+    credit(src, points, kill) {
+      const e = src && src.owner ? src.owner : src;
+      if (!e || !e.remote) return;
+      e.netScore = (e.netScore || 0) + points;
+      if (kill) e.netKills = (e.netKills || 0) + 1;
+    },
+    id(o) { return o.nid || (o.nid = ++this.ids); },
+    // 이전에 보낸 값과 달라진 것만 추림
+    diffList(list, shadows, once, live, shot) {
+      const add = [], upd = [], gone = [], seen = new Set();
+      for (const o of list) {
+        const id = this.id(o); seen.add(id);
+        let sh = shadows.get(id);
+        if (!sh) {
+          const full = { i: id };
+          sh = { v: {}, t: now };
+          for (const key of [...once, ...live]) { const v = netRound(key, o[key]); if (v !== null) full[key] = v; sh.v[key] = v; }
+          if (o.hero) full.hero = o.isTurret ? { name: o.hero.name, color: o.hero.color, atk: { range: o.hero.atk.range } } : o.hero.id;
+          sh.at = {}; shadows.set(id, sh); add.push(full);
+          continue;
+        }
+        let ch = null;
+        if (shot) {
+          if (o.lob) continue;
+          const vx = netRound('vx', o.vx || 0), vy = netRound('vy', o.vy || 0), el = now - sh.t;
+          if (vx !== (sh.v.vx || 0) || vy !== (sh.v.vy || 0) || Math.abs(o.r - sh.v.r) > 0.5
+            || Math.hypot(o.x - sh.v.x - (sh.v.vx || 0) * el, o.y - sh.v.y - (sh.v.vy || 0) * el) > 4) {
+            ch = { x: netRound('x', o.x), y: netRound('y', o.y), vx, vy, r: netRound('r', o.r) };
+            sh.v = ch; sh.t = now;
+          }
+        } else {
+          for (const key of live) {
+            const v = netRound(key, o[key]);
+            if (NET_TIMERS.has(key)) {
+              const was = Math.max(0, (sh.v[key] || 0) - (now - (sh.at[key] ?? sh.t)));
+              if (Math.abs((v || 0) - was) <= 0.1) continue;
+              sh.at[key] = now;
+            } else if (key === 'reloadT') {
+              const was = (sh.v[key] || 0) + (o.ammo < o.maxAmmo ? now - (sh.at[key] ?? sh.t) : 0);
+              if (Math.abs((v || 0) - was) <= 0.12) continue;
+              sh.at[key] = now;
+            } else if (v === sh.v[key]) continue;
+            (ch || (ch = {}))[key] = v; sh.v[key] = v;
+          }
+        }
+        if (ch) upd.push([id, ch]);
+      }
+      for (const id of shadows.keys()) if (!seen.has(id)) { shadows.delete(id); gone.push(id); }
+      return add.length || upd.length || gone.length ? [add, upd, gone] : 0;
+    },
+    packFx(f) {
+      const o = {};
+      for (const key of Object.keys(f)) {
+        const v = f[key];
+        if (key === 'src' || key === 'who' || key === 'by') { if (v) o[key] = this.id(v); }
+        else if (typeof v === 'number') o[key] = Math.round(v * 100) / 100;
+        else if (typeof v !== 'function') o[key] = v;
+      }
+      return o;
+    },
+    // 짧은 이펙트도 놓치지 않게 매 프레임 모음 (불꽃 조각은 개수만 보내고 받는 쪽에서 만듦)
+    collect() {
+      for (const f of effects) if (f.kind !== 'spark' && !this.sentFx.has(f)) { this.sentFx.add(f); this.outFx.push(this.packFx(f)); }
+      for (const f of texts) if (!this.sentFx.has(f)) { this.sentFx.add(f); this.outFx.push({ ...this.packFx(f), kind: 'text' }); }
+    },
+    sendSnapshot() {
+      if (!this.dc || this.dc.bufferedAmount > 200000) return;
+      const all = new Set([...fighters, ...entities]), S = this.shadows;
+      const m = { t: 's', n: Math.round(now * 1000) / 1000, l: Math.round(teamTime * 10) / 10, a: this.remote.ack, g: teamKills };
+      const lists = { e: this.diffList(all, S[0], ENT_ONCE, ENT_LIVE), p: this.diffList(projectiles, S[1], SHOT_ONCE, [], true), f: this.diffList(fields, S[2], SHOT_ONCE, [], true), o: this.diffList(orbs, S[3], ['x', 'y', 't'], []) };
+      for (const key of Object.keys(lists)) if (lists[key]) m[key] = lists[key];
+      if (this.outFx.length) m.x = this.outFx;
+      if (this.outBurst.length) m.b = this.outBurst;
+      if (walls !== this.sentWalls) { m.w = walls.filter((w) => w.temp); this.sentWalls = walls; }
+      this.outFx = []; this.outBurst = [];
+      this.send(m);
+    },
+
+    // ───── guest: 받은 상태를 그리기 ─────
+    guestStart(m) {
+      if (!NET_KINDS[m.kind]) return;
+      this.closeDialog();
+      this.again = [false, false];
+      mode = 'team'; mapId = mapById(m.map) ? m.map : 'random'; this.kind = m.kind;
+      this.flip = m.team === 1; this.meId = m.me; this.objs = [new Map(), new Map(), new Map(), new Map()];
+      this.hist = []; this.seq = 0; this.inputT = 0; this.shotAt = 0; this.wasAlive = true;
+      resetBattle();
+      generateMap(m.seed); this.baseWalls = walls;
+      player = makeEntity(currentHero(), 0, WORLD.w / 2, WORLD.h - 140);
+      applyEvo(player);
+      player.nid = m.me; this.objs[0].set(m.me, player);
+      entities = [player]; fighters = [player];
+      enterBattle(player.hero);
+    },
+    team(t) { return this.flip ? 1 - t : t; },
+    setKills(g) { teamKills = this.flip ? [g[1], g[0]] : [g[0], g[1]]; },
+    merge(msg, objs, make) {
+      if (!msg) return;
+      const [add, upd, gone] = msg;
+      for (const a of add) {
+        const { i, ...rest } = a;
+        if (rest.team !== undefined) rest.team = this.team(rest.team);
+        if (rest.hero) rest.hero = typeof rest.hero === 'string' ? heroById(rest.hero) || HEROES[0] : rest.hero;
+        const o = objs.get(i) || make();
+        Object.assign(o, rest); o.nid = i; objs.set(i, o);
+      }
+      for (const [i, ch] of upd) { const o = objs.get(i); if (o) this.patchObj(o, ch); }
+      for (const i of gone) objs.delete(i);
+    },
+    patchObj(o, ch) {
+      if (o === player) {
+        if (ch.hp < o.hp - 1) { cam.shake = Math.min(12, cam.shake + 5); SFX.hit(); }
+        if (ch.netKills > (o.netKills || 0)) SFX.kill();
+        if (player.alive) { delete ch.aim; }
+      }
+      Object.assign(o, ch);
+    },
+    applySnapshot(m) {
+      const E = this.objs[0], me = player, px = me.x, py = me.y;
+      now = Math.abs(m.n - now) > 0.25 ? m.n : now + (m.n - now) * 0.1;
+      teamTime = m.l; this.setKills(m.g);
+      // 화면 위치(x, y)는 보간·예측으로 움직이므로 받은 좌표는 따로 보관
+      const shown = new Map();
+      for (const o of E.values()) { shown.set(o, [o.x, o.y]); if (o.net) { o.x = o.net.x; o.y = o.net.y; } }
+      this.merge(m.e, E, () => ({ hero: HEROES[0], netNew: true }));
+      for (const o of E.values()) {
+        o.net = { x: o.x, y: o.y };
+        const s = shown.get(o), buf = o.buf || (o.buf = []), prev = buf[buf.length - 1];
+        if (prev && Math.hypot(o.x - prev.x, o.y - prev.y) > 160) buf.length = 0; // 순간이동·부활
+        buf.push({ t: m.n, x: o.x, y: o.y }); if (buf.length > 12) buf.shift();
+        if (s && o !== me) [o.x, o.y] = s;
+      }
+      me.x = px; me.y = py;
+      this.merge(m.p, this.objs[1], () => ({})); this.merge(m.f, this.objs[2], () => ({})); this.merge(m.o, this.objs[3], () => ({}));
+      if (m.w) walls = this.baseWalls.concat(m.w);
+      projectiles = [...this.objs[1].values()]; fields = [...this.objs[2].values()]; orbs = [...this.objs[3].values()];
+      entities = [...E.values()].filter((o) => o.alive);
+      kills = me.netKills || 0; score = me.netScore || 0;
+      this.reconcile(m.a);
+      for (const f of m.x || []) this.showFx(f);
+      for (const [x, y, color, n] of m.b || []) burst(x, y, color, Math.min(n, 40));
+      if (me.alive !== this.wasAlive) {
+        this.wasAlive = me.alive; this.hist = [];
+        if (me.alive) { me.x = me.net.x; me.y = me.net.y; banner = { text: '부활!', sub: '', t: 0.8 }; } else { SFX.lose(); cam.shake = 10; }
+      }
+    },
+    showFx(f) {
+      if (effects.length > 500) return;
+      const E = this.objs[0], near = Math.hypot((f.x ?? f.x1) - player.x, (f.y ?? f.y1) - player.y) < 700;
+      if (f.src) { f.src = E.get(f.src); if (!f.src) return; }
+      if (f.kind === 'text') {
+        if (f.ko !== undefined) { const mine = this.team(f.ko) === 0; f.text = mine ? '아군 쓰러짐' : '처치!'; f.color = mine ? '#fca5a5' : '#fde047'; }
+        else if (f.who) { f.color = f.who === this.meId ? '#fca5a5' : '#fff'; if (f.by === this.meId) SFX.hit(); }
+        texts.push(f); return;
+      }
+      if (f.team !== undefined) { f.team = this.team(f.team); f.color = TEAM_COLOR[f.team]; }
+      if (f.kind === 'callout' && f.src === player) { flashT = 0.3; camPunch = 1; cam.shake = Math.min(14, cam.shake + 4); SFX.super(); }
+      else if (near && (f.kind === 'muzzle' || f.kind === 'laser' || f.kind === 'bolt')) SFX.shoot();
+      else if (near && f.kind === 'boom') { SFX.boom(); cam.shake = Math.min(12, cam.shake + 4); }
+      effects.push(f);
+    },
+    // 내 캐릭터는 기다리지 않고 바로 움직이고, host가 계산한 위치와의 차이를 조금씩 맞춤
+    canPredict() { return player.alive && !(player.stunT > 0) && !(player.dashT > 0) && !(player.jumpT > 0) && Math.hypot(player.kbx || 0, player.kby || 0) < 40; },
+    reconcile(ack) {
+      const me = player, at = this.hist.findIndex((h) => h.s === ack);
+      if (at < 0 || !this.canPredict()) return;
+      this.hist.splice(0, at);
+      const h = this.hist[0], ex = me.net.x - h.x, ey = me.net.y - h.y, err = Math.hypot(ex, ey);
+      if (err > 110) { me.x = me.net.x; me.y = me.net.y; this.hist = []; return; }
+      if (err < 3) return;
+      me.x += ex * 0.25; me.y += ey * 0.25; resolveWalls(me);
+      for (const q of this.hist) { q.x += ex * 0.25; q.y += ey * 0.25; }
+    },
+    act(kind, ang, d) {
+      if (!player.alive) return false;
+      if (kind === 'attack') {
+        if (player.ammo < 1 || player.cd > 0 || performance.now() - this.shotAt < 60) return false;
+        this.shotAt = performance.now();
+      }
+      this.send({ t: 'a', k: kind, a: Math.round(ang * 1000) / 1000, d: Math.round(d || 0) });
+      return true;
+    },
+    guestUpdate(dt) {
+      now += dt; teamTime -= dt;
+      banner.t = Math.max(0, banner.t - dt); cam.shake = Math.max(0, cam.shake - dt * 30);
+      flashT = Math.max(0, flashT - dt); camPunch = Math.max(0, camPunch - dt * 2.2);
+      for (const e of this.objs[0].values()) {
+        for (const key of NET_TIMERS) if (e[key] > 0) e[key] = Math.max(0, e[key] - dt);
+        if (e.ammo < e.maxAmmo) e.reloadT = (e.reloadT || 0) + dt;
+        if (e !== player && e.buf) this.interpolate(e);
+      }
+      const [mx, my] = player.alive ? playerInput() : [0, 0];
+      if (this.canPredict()) moveEntity(player, mx, my, dt);
+      else if (player.net) { this.hist = []; const k = Math.min(1, dt * 18); player.x += (player.net.x - player.x) * k; player.y += (player.net.y - player.y) * k; }
+      this.inputT -= dt;
+      if (this.inputT <= 0) {
+        this.inputT = 1 / 30; const s = ++this.seq;
+        this.hist.push({ s, x: player.x, y: player.y }); if (this.hist.length > 90) this.hist.shift();
+        this.send({ t: 'i', s, x: Math.round(mx * 100) / 100, y: Math.round(my * 100) / 100, a: Math.round(player.aim * 100) / 100 });
+      }
+      for (const p of projectiles) {
+        if (p.lob) {
+          p.t += dt;
+          const k = Math.min(1, p.t / p.dur);
+          p.x = p.x0 + (p.tx - p.x0) * k; p.y = p.y0 + (p.ty - p.y0) * k; p.h = Math.sin(Math.PI * k) * (60 + p.dur * 60);
+          (p.trail || (p.trail = [])).push(p.x, p.y, p.h); if (p.trail.length > 30) p.trail.splice(0, 3);
+        } else {
+          p.x += (p.vx || 0) * dt; p.y += (p.vy || 0) * dt;
+          (p.trail || (p.trail = [])).push(p.x, p.y); if (p.trail.length > 16) p.trail.splice(0, 2);
+        }
+      }
+      for (const f of fields) { f.t += dt; f.x += (f.vx || 0) * dt; f.y += (f.vy || 0) * dt; }
+      const keep = orbs; orbs = []; updateEffects(dt); orbs = keep;
+      for (const o of orbs) o.t += dt;
+      if (!player.alive) banner = { text: '쓰러졌습니다', sub: `부활까지 ${Math.max(1, Math.ceil((player.respawnAt || now) - now))}초`, t: 0.4 };
+    },
+    interpolate(e) {
+      const t = now - INTERP, b = e.buf;
+      let i = b.length - 1;
+      while (i > 0 && b[i - 1].t > t) i--;
+      const q = b[i], p = b[i - 1];
+      if (!p || t >= q.t) { e.x = q.x; e.y = q.y; return; }
+      const k = clamp((t - p.t) / (q.t - p.t || 1), 0, 1);
+      e.x = p.x + (q.x - p.x) * k; e.y = p.y + (q.y - p.y) * k;
+    },
+
+    // 매 프레임
+    tick(dt) {
+      if (!this.ready) return;
+      this.silence += dt;
+      if (state === 'playing') {
+        if (this.silence > 2) banner = { text: '연결 대기 중', sub: '친구의 신호를 기다리고 있어요', t: 0.3 };
+        if (this.role === 'host') {
+          this.collect();
+          this.sendT -= dt;
+          if (this.sendT <= 0) { this.sendT = Math.max(0, this.sendT + 1 / 30); this.sendSnapshot(); }
+        }
+      } else if ((this.sendT -= dt) <= 0) { this.sendT = 1; this.send({ t: 'ping' }); }
+      if (this.silence > 15) this.lost('친구와 연결이 끊겼어요.');
+    },
+    finish() {
+      if (state !== 'playing') return;
+      if (this.role === 'host') { this.collect(); this.sendSnapshot(); this.send({ t: 'end', g: teamKills }); }
+      state = 'result'; paused = false; orbs = []; timers = []; this.sendT = 0;
+      const [a, b] = teamKills, res = a > b ? 'win' : a < b ? 'lose' : 'draw';
+      ui.resultTitle.textContent = res === 'win' ? '승리!' : res === 'lose' ? '패배' : '무승부';
+      ui.resultBody.textContent = `${NET_KINDS[this.kind].name} · ${this.friend.name}님과 ${NET_KINDS[this.kind].friendTeam ? '대결' : '한 팀'}\n${this.kind === 'duel' ? `나 ${a} : ${b} ${this.friend.name}` : `아군 ${a} : ${b} 적`} · 내 처치 ${kills}`;
+      ui.resultTrophy.className = 'result-trophy'; ui.resultTrophy.textContent = '친선전이라 트로피와 코인은 그대로예요';
+      const again = $('againButton'); again.hidden = false; again.textContent = this.again[1] ? '한 판 더 (친구가 기다려요)' : '한 판 더';
+      if (res === 'win') SFX.round(); else SFX.lose();
+      Music.play('menu');
+      setTimeout(() => { if (state === 'result' && this.ready) ui.result.hidden = false; }, 900);
+    },
+    // 대전 중에는 멈출 수 없으므로 일시정지 대신 나가기
+    askLeave() {
+      if (performance.now() < (this.leaveAt || 0)) { this.leave(); showLobby(); Online.sync(true); return; }
+      this.leaveAt = performance.now() + 3000;
+      banner = { text: '나갈까요?', sub: '한 번 더 누르면 대전에서 나가요', t: 3 };
+    },
+  };
+  for (const t of ['pointerdown', 'keydown']) addEventListener(t, () => { Net.activeAt = Date.now(); }, { passive: true });
+  addEventListener('pagehide', () => { if (Net.role) Net.leave(); });
+  $('againButton').addEventListener('click', () => Net.askAgain());
+
   // ───── 로비(메인 화면) ─────
   function currentHero() {
     const h = heroById(save.hero);
@@ -2901,6 +3461,8 @@
     entities = [showcase];
   }
   function showLobby() {
+    if (Net.role) Net.leave();
+    mode = save.mode; mapId = save.map;
     state = 'menu';
     player = null;
     paused = false;
@@ -3286,7 +3848,7 @@
   }
   const seenText = (t) => {
     const m = Math.floor((Date.now() - t) / 60000);
-    return m < 5 ? '방금 전 접속' : m < 60 ? `${m}분 전 접속` : m < 1440 ? `${Math.floor(m / 60)}시간 전 접속` : `${Math.floor(m / 1440)}일 전 접속`;
+    return m < 2 ? '접속 중' : m < 5 ? '방금 전 접속' : m < 60 ? `${m}분 전 접속` : m < 1440 ? `${Math.floor(m / 60)}시간 전 접속` : `${Math.floor(m / 1440)}일 전 접속`;
   };
   function renderFriendsPanel() {
     ui.panelTitle.textContent = '친구';
@@ -3328,21 +3890,22 @@
         info.append(nm, sub); li.append(av, info);
         for (const [act, label] of buttons) {
           const b = document.createElement('button');
-          b.type = 'button'; b.dataset.act = act; b.dataset.friend = p.code; b.textContent = label;
+          b.type = 'button'; b.dataset.act = act; b.dataset.friend = p.code; b.dataset.name = p.name; b.textContent = label;
           b.setAttribute('aria-label', `${p.name} ${label}`);
-          if (act !== 'accept') b.className = 'quiet';
+          if (act !== 'accept' && act !== 'play') b.className = 'quiet';
           li.appendChild(b);
         }
         ul.appendChild(li);
       }
     };
     if (requests.length) section('받은 친구 요청', requests, [['accept', '수락'], ['reject', '거절']]);
-    section('내 친구', friends, [['remove', '삭제']]);
+    section('내 친구', friends, [['play', '같이 하기'], ['remove', '삭제']]);
     if (!friends.length) { const p = document.createElement('p'); p.className = 'panel-note'; p.textContent = '아직 친구가 없어요. 친구 코드로 추가해 보세요!'; box.appendChild(p); }
   }
   async function friendAction(b, msg) {
     const act = b.dataset.act;
     if (act === 'copycode') { msg(await copyText(Online.acc.uid) ? '친구 코드를 복사했어요.' : '코드를 직접 적어 주세요.'); return; }
+    if (act === 'play') { Net.choose({ code: b.dataset.friend, name: b.dataset.name }); return; }
     if (act === 'remove' && b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '정말 삭제?'; return; }
     b.disabled = true;
     try {
@@ -3375,6 +3938,7 @@
 
   function togglePause(force) {
     if (state !== 'playing') return;
+    if (Net.ready) { if (typeof force !== 'boolean') Net.askLeave(); return; }
     paused = typeof force === 'boolean' ? force : !paused;
     ui.pause.textContent = paused ? '▶' : 'II';
     Music.duck(paused);
@@ -3830,7 +4394,7 @@
     ctx.font = 'bold 12px system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-    const label = e.isTurret ? '포탑' : e === player ? `${Online.acc.name || e.hero.name} (나)` : e.hero.name;
+    const label = e.isTurret ? '포탑' : e === player ? `${Online.acc.name || e.hero.name} (나)` : e.nick || e.hero.name;
     ctx.strokeText(label, cx, y - 6);
     ctx.fillStyle = e.team === 0 ? '#bfdbfe' : '#fecaca';
     ctx.fillText(label, cx, y - 6);
@@ -5692,7 +6256,7 @@
   function updateHUD() {
     const team = mode !== 'arena';
     setText(ui.roundLabel, 'rl', team ? '남은 시간' : '라운드');
-    setText(ui.botsLabel, 'bl', mode === 'team' ? `킬 (목표 ${TEAM_TARGET})` : mode === 'zone' ? `점령 (목표 ${ZONE_TARGET})`
+    setText(ui.botsLabel, 'bl', mode === 'team' ? `킬 (목표 ${teamTarget})` : mode === 'zone' ? `점령 (목표 ${ZONE_TARGET})`
       : mode === 'ffa' ? `내 순위 · 킬 (목표 ${FFA_TARGET})` : '적');
     if (team) {
       const t = Math.max(0, Math.ceil(teamTime));
@@ -5736,7 +6300,8 @@
   function frame(t) {
     const dt = Math.min(0.05, (t - last) / 1000);
     last = t;
-    if (!paused) update(dt);
+    if (!paused) { if (Net.guest && state === 'playing') Net.guestUpdate(dt); else update(dt); }
+    Net.tick(dt);
     updateCamera(dt);
     render();
     updateHUD();
@@ -5753,7 +6318,8 @@
   Store.connect();
   renderProfile();
   if (!Online.acc.name) openNameDialog(false); else Online.sync(true);
+  Net.schedule(2000);
 
   // 디버그/테스트용 훅
-  window.__arena = { get state() { return state; }, get round() { return round; }, get player() { return player; }, get entities() { return entities; }, startGame: (i = 0) => startGame(HEROES[i]), setMode: (m) => { mode = m; }, setMap: (m) => { mapId = m; }, showHero: (i) => setShowcase(HEROES[i]), attack: (e, a, d) => tryAttack(e, a, d), clearWalls: () => { walls = []; }, superAt: (e, a, d) => trySuper(e, a, d), get fields() { return fields; }, get bushes() { return bushes; }, get zonePts() { return zonePts; }, get fighters() { return fighters; }, MAPS, buildLayout, get save() { return save; }, showLobby, tryTech: (e, a) => tryTech(e, a), tryEvo: (e, a) => tryEvo(e, a), tryAwaken: (e, a) => tryAwaken(e, a), buySkin: (i, id) => buySkin(HEROES[i], id), skinThumb: (i, id) => (R3 && R3.skinThumb ? R3.skinThumb(HEROES[i], id) : null), _setRound: (r) => { round = r; startRound(); }, evolve: (i) => evolve(HEROES[i]), openPanel, renderLobby, _kill: (e) => kill(e, null), get teamKills() { return teamKills; }, HEROES };
+  window.__arena = { get state() { return state; }, get round() { return round; }, get player() { return player; }, get entities() { return entities; }, startGame: (i = 0) => startGame(HEROES[i]), setMode: (m) => { mode = m; }, setMap: (m) => { mapId = m; }, showHero: (i) => setShowcase(HEROES[i]), attack: (e, a, d) => tryAttack(e, a, d), clearWalls: () => { walls = []; }, superAt: (e, a, d) => trySuper(e, a, d), get fields() { return fields; }, get bushes() { return bushes; }, get zonePts() { return zonePts; }, get fighters() { return fighters; }, MAPS, buildLayout, get save() { return save; }, showLobby, tryTech: (e, a) => tryTech(e, a), tryEvo: (e, a) => tryEvo(e, a), tryAwaken: (e, a) => tryAwaken(e, a), buySkin: (i, id) => buySkin(HEROES[i], id), skinThumb: (i, id) => (R3 && R3.skinThumb ? R3.skinThumb(HEROES[i], id) : null), _setRound: (r) => { round = r; startRound(); }, evolve: (i) => evolve(HEROES[i]), openPanel, renderLobby, _kill: (e) => kill(e, null), get teamKills() { return teamKills; }, HEROES, Net, get now() { return now; }, get effects() { return effects; }, get projectiles() { return projectiles; } };
 })();
