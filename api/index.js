@@ -174,6 +174,7 @@ module.exports = async (req, res) => {
     res.end(JSON.stringify(obj));
   };
   try {
+    if (req.method === 'GET') { await redis(['PING']); return send(200, { ok: true }); } // 상태 확인
     need(req.method === 'POST', 405, 'method');
     let body;
     try { body = await readBody(req); } catch (e) { if (e instanceof ApiError) throw e; throw new ApiError(400, 'bad_json'); }
