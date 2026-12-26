@@ -4220,47 +4220,60 @@
     el.textContent = msg; el.classList.add('show');
     clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 3200);
   }
-  // ───── 휴대폰을 가로로 돌리면 전체화면 ─────
-  // 브라우저는 화면을 누르는 동작이 있어야 전체화면을 허락함: 돌리는 순간 시도하고, 막히면 다음 터치 때 전환
+  // ───── 휴대폰 전체화면: 한 번 켜지면 계속 유지, 화면을 3번 연속 누르면 꺼짐 ─────
+  // 브라우저는 화면을 누르는 동작이 있어야 전체화면을 허락함: 막히면 다음 터치 때 바로 다시 켬
   const FS = {
-    optOut: false, ours: false,
+    optOut: false, taps: [],
     supported: () => !!(document.fullscreenEnabled || document.webkitFullscreenEnabled),
     phone: () => isTouch || (window.matchMedia && matchMedia('(pointer: coarse)').matches),
     landscape: () => window.matchMedia ? matchMedia('(orientation: landscape)').matches : innerWidth > innerHeight,
     active: () => !!(document.fullscreenElement || document.webkitFullscreenElement),
-    want() { return this.phone() && this.supported() && this.landscape() && !this.active() && !this.optOut; },
+    want() { return this.phone() && this.supported() && !this.active() && !this.optOut; },
     enter() {
       if (!this.want()) return;
       const el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen;
       if (!f) return;
-      this.ours = true;
       try {
         const r = f.call(el, { navigationUI: 'hide' });
-        if (r && r.then) r.then(() => { try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (_) { /* 잠금 미지원 */ } }, () => { this.ours = false; });
-      } catch (_) { this.ours = false; }
+        if (r && r.then) r.then(() => { try { if (this.landscape() && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (_) { /* 잠금 미지원 */ } }, () => {});
+      } catch (_) { /* 다음 터치 때 다시 */ }
     },
     exit() {
       if (!this.active()) return;
       const f = document.exitFullscreen || document.webkitExitFullscreen;
       try { const r = f && f.call(document); if (r && r.catch) r.catch(() => {}); } catch (_) { /* 무시 */ }
     },
+    // 3번 연속 누르기: 각 누름 사이 0.45초 안, 같은 자리 근처. 게임 중에는 조작과 겹치지 않게 화면 맨 위쪽만 셈
+    tap(ev) {
+      if (!this.phone() || !this.supported()) return false;
+      if (state === 'playing' && ev.clientY > innerHeight * 0.16) { this.taps.length = 0; return false; }
+      const t = performance.now(), last = this.taps[this.taps.length - 1];
+      if (last && (t - last.t > 450 || Math.hypot(ev.clientX - last.x, ev.clientY - last.y) > 90)) this.taps.length = 0;
+      this.taps.push({ t, x: ev.clientX, y: ev.clientY });
+      if (this.taps.length < 3) return false;
+      this.taps.length = 0;
+      if (this.optOut) { this.optOut = false; this.enter(); toast('전체화면을 다시 켰어요'); }
+      else { this.optOut = true; this.exit(); toast('전체화면을 껐어요 · 3번 연속 누르면 다시 켜져요'); }
+      return true;
+    },
   };
   if (window.matchMedia) {
     const mq = matchMedia('(orientation: landscape)');
-    const onTurn = () => {
-      if (mq.matches) { FS.enter(); setTimeout(() => { if (FS.want()) toast('화면을 한 번 누르면 전체화면이 돼요'); }, 400); }
-      else { FS.optOut = false; if (FS.ours) FS.exit(); }
-    };
+    const onTurn = () => { FS.enter(); setTimeout(() => { if (FS.want()) toast('화면을 한 번 누르면 전체화면이 돼요'); }, 400); };
     if (mq.addEventListener) mq.addEventListener('change', onTurn); else if (mq.addListener) mq.addListener(onTurn);
   }
-  // 직접 전체화면을 끄면(뒤로 가기 등) 가로인 동안에는 다시 켜지 않음
+  // 3번 누르기가 아닌 다른 이유(뒤로 가기, 알림 등)로 꺼지면 곧바로 다시 켬
   for (const evn of ['fullscreenchange', 'webkitfullscreenchange']) {
     document.addEventListener(evn, () => {
-      if (!FS.active()) { if (FS.ours && FS.landscape()) FS.optOut = true; FS.ours = false; }
+      if (!FS.active() && !FS.optOut && FS.phone()) {
+        FS.enter();
+        setTimeout(() => { if (FS.want()) toast('화면을 한 번 누르면 다시 전체화면이 돼요 · 끄려면 3번 연속 누르기'); }, 300);
+      }
       setTimeout(resize, 120);
     });
   }
-  for (const evn of ['touchend', 'pointerup']) document.addEventListener(evn, () => FS.enter(), { capture: true, passive: true });
+  document.addEventListener('pointerup', (ev) => { if (!FS.tap(ev)) FS.enter(); }, { capture: true, passive: true });
+  document.addEventListener('touchend', () => FS.enter(), { capture: true, passive: true });
 
   // ───── 앱으로 설치 (홈 화면 아이콘 · 오프라인) ─────
   const App = {
