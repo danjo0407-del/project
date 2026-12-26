@@ -661,3 +661,90 @@ body.in-lobby .hud, body.in-lobby #pauseButton { display: none; }
 .skin-swatch.has-thumb img { width: 100%; height: 100%; display: block; }
 .skin-swatch.has-thumb i { display: none; }
 .card-combo { grid-column: 1 / -1; font-size: 12px; color: #a5f3fc; margin-top: 4px; }
+
+/* ───── 이름 · 친구 ───── */
+.name-pill {
+  display: flex; align-items: center; gap: 6px; position: relative;
+  padding: 8px 14px; min-height: 44px; max-width: 46vw;
+  border-radius: 999px; border: 2px solid #34d399;
+  background: rgba(8, 15, 30, 0.8); color: #fff; cursor: pointer;
+}
+.name-pill b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.name-pill .name-icon { width: 18px; height: 18px; border-radius: 50%; background: radial-gradient(circle at 50% 35%, #a7f3d0 0 28%, transparent 30%), radial-gradient(ellipse at 50% 100%, #34d399 0 45%, transparent 47%); flex: none; }
+.name-pill i { position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #22c55e; color: #052e16; font: 800 12px/20px system-ui, sans-serif; text-align: center; font-style: normal; }
+.name-pill:hover { background: rgba(6, 78, 59, 0.85); }
+.name-pill:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+@media (max-width: 620px) { .name-pill { min-height: 38px; padding: 4px 10px; } .name-pill b { font-size: 13px; } }
+.lobby-links .friend-link { border-color: #34d399; background: rgba(6, 78, 59, 0.85); }
+.lobby-links .friend-link:hover { background: #047857; }
+
+.friend-me { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-radius: 14px; background: rgba(52, 211, 153, 0.12); border: 1px solid rgba(52, 211, 153, 0.4); }
+.friend-me span { font-size: 13px; opacity: 0.8; }
+.friend-me b { font-size: 20px; flex: 1; }
+.friend-me button, .friend-btns button, .name-form button {
+  min-height: 38px; padding: 6px 14px; border-radius: 10px; border: 0; cursor: pointer;
+  background: #2563eb; color: #fff; font-weight: 800; font-size: 14px;
+}
+.friend-btns button[data-act="duel"] { background: #be123c; }
+.friend-btns button[data-act="del"] { background: #334155; }
+.friend-btns button:disabled { background: #1e293b; color: #64748b; cursor: default; }
+.friend-search, .name-form input {
+  width: 100%; min-height: 44px; padding: 8px 14px; border-radius: 12px; border: 2px solid #334155;
+  background: #0b1220; color: #fff; font-size: 16px;
+}
+.friend-search:focus, .name-form input:focus { outline: none; border-color: #34d399; }
+.friend-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.friend-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; border-radius: 12px; background: rgba(15, 23, 42, 0.8); border: 1px solid #1e293b; }
+.friend-row b { font-size: 16px; }
+.friend-row .friend-extra { font-size: 12px; color: #94a3b8; flex: 1; }
+.friend-row.online .friend-extra { color: #4ade80; }
+.friend-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.friend-empty { font-size: 13px; color: #94a3b8; padding: 8px 4px; }
+.friend-off { color: #fde68a; }
+.name-form { display: flex; gap: 8px; margin-top: 8px; }
+.name-form button { min-height: 44px; background: #059669; flex: none; }
+
+.net-toast {
+  position: fixed; left: 50%; bottom: calc(24px + var(--safe-b, 0px)); translate: -50% 20px; z-index: 60;
+  padding: 10px 18px; border-radius: 999px; background: rgba(2, 6, 23, 0.92); color: #fff; font-weight: 700; font-size: 14px;
+  border: 1px solid #334155; opacity: 0; pointer-events: none; transition: opacity 0.2s, translate 0.2s; max-width: 90vw; text-align: center;
+}
+.net-toast.show { opacity: 1; translate: -50% 0; }
+.net-invite {
+  position: fixed; left: 50%; top: calc(14px + var(--safe-t, 0px)); translate: -50% 0; z-index: 61;
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: center;
+  padding: 12px 16px; border-radius: 16px; background: linear-gradient(135deg, #064e3b, #1e3a8a); color: #fff;
+  border: 2px solid #34d399; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5); max-width: 94vw; animation: pop 0.3s ease-out;
+}
+.net-invite[hidden] { display: none; }
+.net-invite p { margin: 0; font-weight: 800; font-size: 15px; }
+.net-invite div { display: flex; gap: 8px; }
+.net-invite button { min-height: 40px; padding: 6px 16px; border-radius: 10px; border: 0; font-weight: 800; cursor: pointer; }
+.net-invite .ok { background: #22c55e; color: #052e16; }
+.net-invite .no { background: #334155; color: #fff; }
+@keyframes pop { from { scale: 0.85; opacity: 0; } to { scale: 1; opacity: 1; } }
+.net-wait { z-index: 55; }
+.net-wait .dialog { max-width: 460px; }
+.net-wait-list { list-style: none; padding: 0; margin: 0 0 18px; display: grid; gap: 8px; text-align: left; }
+.net-wait-list li { display: flex; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 12px; background: #0f172a; border: 1px dashed #475569; color: #94a3b8; }
+.net-wait-list li.ok { border: 1px solid #34d399; color: #fff; }
+.net-wait-list li b { color: #fff; }
+.net-wait-btns { display: flex; gap: 10px; justify-content: center; }
+.net-wait-btns .start { background: #16a34a; }
+.net-wait-btns .start:disabled { background: #334155; color: #94a3b8; }
+.net-wait-btns .cancel { background: #475569; }
+.net-wait { position: fixed; }
+.net-wait-btns button { min-height: 46px; padding: 10px 22px; border-radius: 12px; border: 0; color: #fff; font-weight: 800; font-size: 16px; cursor: pointer; }
+.net-wait-btns button[hidden] { display: none; }
+@media (max-width: 760px) and (orientation: portrait) {
+  .lobby-links button { flex: 1 1 28%; min-height: 40px; padding: 6px 8px; white-space: nowrap; }
+}
+.plate-evo.transcend { background: linear-gradient(90deg, #f87171, #fbbf24, #4ade80, #60a5fa, #c084fc); -webkit-background-clip: text; background-clip: text; color: transparent; font-weight: 900; }
+.evo-stars em { font-style: normal; color: #f0abfc; text-shadow: 0 0 6px rgba(240, 171, 252, 0.8); }
+.lobby-links .install-link { border-color: #fbbf24; background: rgba(120, 53, 15, 0.85); }
+.lobby-links .install-link:hover { background: #92400e; }
+.lobby-links button[hidden] { display: none; }
+@media (max-height: 500px) {
+  .lobby-links { display: grid; grid-template-columns: repeat(2, auto); gap: 6px; flex-direction: unset; }
+  .lobby-links button { min-height: 36px; padding: 4px 12px; white-space: nowrap; }
+}

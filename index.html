@@ -6,9 +6,14 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#0b1320" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-    <title>초이스 슈팅 아레나 v5.8</title>
-    <meta name="claude:search" content="3D 쿼터뷰 아레나 슈팅 게임. 34명의 오리지널 캐릭터로 10라운드 아레나, 3대3 팀전, 점령전, 6인 개인전을 사막 협곡·수풀 정원·얼음 요새 등 5가지 맵에서 플레이하고, 트로피를 모아 트로피 로드에서 새 캐릭터를 해금하고, 승리 보상과 트로피 보상으로 받는 코인과 SP로 캐릭터를 5단계까지 진화시켜 진화 스킬·패시브·추가 탄약·각성 능력을 엽니다. 총·궁극기·체술(근접 무술 기술)로 싸우며 기록은 자동 저장됩니다. 벽과 수풀이 있는 비스듬히 내려다보는 3D 초록 경기장에서 탄약, 궁극기, 체력 회복을 활용하는 액션 슈터이며 키보드·마우스와 모바일 터치를 지원합니다." />
+    <title>초이스 슈팅 아레나 v6.2</title>
+    <meta name="claude:search" content="3D 쿼터뷰 아레나 슈팅 게임. 34명의 오리지널 캐릭터로 10라운드 아레나, 3대3 팀전, 점령전, 6인 개인전과 친구와 함께하는 팀전·1대1 결투를 사막 협곡·수풀 정원·얼음 요새·달빛 결투장 등 7가지 맵에서 플레이하고, 트로피를 모아 트로피 로드에서 새 캐릭터를 해금하고, 승리 보상과 트로피 보상으로 받는 코인과 SP로 캐릭터를 10단계까지 진화시켜 진화 스킬·패시브·추가 탄약·각성 능력·빛의 날개·초월 능력을 엽니다. 총·궁극기·체술(근접 무술 기술)로 싸우며 기록은 자동 저장되고, 이름을 정해 친구를 이름으로 검색해 추가할 수 있습니다. 벽과 수풀이 있는 비스듬히 내려다보는 3D 초록 경기장에서 탄약, 궁극기, 체력 회복을 활용하는 액션 슈터이며 키보드·마우스와 모바일 터치를 지원합니다." />
     <link rel="stylesheet" href="./src/styles.css" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="./icons/icon-180.png" />
+    <meta name="apple-mobile-web-app-title" content="초이스 아레나" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   </head>
   <body>
     <main class="game-shell">
@@ -68,6 +73,9 @@
         <header class="lobby-top">
           <div class="logo"><span>초이스</span> 슈팅 아레나</div>
           <div class="lobby-pills">
+          <button type="button" class="name-pill" id="namePill" aria-label="내 이름 · 친구 열기">
+            <span class="name-icon" aria-hidden="true"></span><b>이름 정하기</b><i hidden></i>
+          </button>
           <button type="button" class="wallet-pill" id="walletPill" aria-label="진화 열기">
             <span class="coin-icon" aria-hidden="true"></span><strong id="coinValue">0</strong>
             <span class="sp-icon" aria-hidden="true">SP</span><strong id="spValue">0</strong>
@@ -94,6 +102,8 @@
           <div class="lobby-links">
             <button type="button" id="evoButton" class="evo-link">진화</button>
             <button type="button" id="skinButton" class="skin-link">스킨</button>
+            <button type="button" id="friendButton" class="friend-link">친구</button>
+            <button type="button" id="installButton" class="install-link" hidden>앱 설치</button>
             <button type="button" id="roadButton">트로피 로드</button>
             <button type="button" id="recordButton">기록 · 저장</button>
           </div>
