@@ -4105,23 +4105,32 @@
 
   const canControl = () => state === 'playing' && !paused && player && player.alive;
 
+  // 패드 키보드나 한글 입력 상태에서는 code가 비어 있을 수 있어 글자(ㅈㅁㄴㅇ 등)로도 알아봄
+  const KEY_CHARS = { w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', q: 'KeyQ', f: 'KeyF', r: 'KeyR', t: 'KeyT', e: 'KeyE', p: 'KeyP', j: 'KeyJ', ' ': 'Space',
+    ㅈ: 'KeyW', ㅁ: 'KeyA', ㄴ: 'KeyS', ㅇ: 'KeyD', ㅂ: 'KeyQ', ㄹ: 'KeyF', ㄱ: 'KeyR', ㅅ: 'KeyT', ㄷ: 'KeyE', ㅔ: 'KeyP', ㅓ: 'KeyJ',
+    ㅉ: 'KeyW', ㅃ: 'KeyQ', ㄲ: 'KeyR', ㅆ: 'KeyT', ㄸ: 'KeyE', ㅖ: 'KeyP' };
+  const keyOf = (ev) => (ev.code && ev.code !== 'Unidentified' ? ev.code : KEY_CHARS[String(ev.key).toLowerCase()] || String(ev.key));
+  // 마우스로 겨누는 중이면 그 방향, 아니면(패드 + 키보드) 가까운 적을 자동 조준
+  const keyAim = (range) => (mouse.active && !isTouch ? { ang: player.aim, d: mouseAimDist() } : autoAim(range));
+
   addEventListener('keydown', (ev) => {
-    if (ev.target.closest && ev.target.closest('input, textarea')) return;
-    keys.add(ev.code);
-    if (ev.code === 'Escape' && state === 'menu') {
+    const field = ev.target.closest && ev.target.closest('input, textarea');
+    if (field && field.offsetParent) return; // 닫힌 창의 입력칸에 커서가 남아 있으면 무시
+    const code = keyOf(ev);
+    keys.add(code);
+    if (code === 'Escape' && state === 'menu') {
       if (!ui.panel.hidden) closePanel(); else if (!ui.menu.hidden) closePicker();
       return;
     }
-    if (ev.code === 'KeyP' || ev.code === 'Escape') togglePause();
-    if ((ev.code === 'KeyQ' || ev.code === 'KeyF') && canControl()) tryTech(player, player.aim);
-    if (ev.code === 'KeyR' && canControl()) tryEvo(player, player.aim);
-    if (ev.code === 'KeyT' && canControl()) tryAwaken(player, player.aim);
-    if ((ev.code === 'Space' || ev.code === 'KeyE') && canControl()) {
-      ev.preventDefault();
-      trySuper(player, player.aim, isTouch ? 300 : mouseAimDist());
-    }
+    if (state === 'playing' && (code === 'Space' || code.startsWith('Arrow'))) ev.preventDefault();
+    if (code === 'KeyP' || code === 'Escape') { if (!ev.repeat) togglePause(); }
+    if (!canControl()) return;
+    if (code === 'KeyQ' || code === 'KeyF') tryTech(player, keyAim(260).ang);
+    if (code === 'KeyR') tryEvo(player, keyAim(260).ang);
+    if (code === 'KeyT') tryAwaken(player, keyAim(260).ang);
+    if (code === 'Space' || code === 'KeyE') { const { ang, d } = keyAim(600); trySuper(player, ang, d); }
   });
-  addEventListener('keyup', (ev) => keys.delete(ev.code));
+  addEventListener('keyup', (ev) => keys.delete(keyOf(ev)));
   addEventListener('blur', () => { keys.clear(); mouse.down = false; togglePause(true); });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { keys.clear(); mouse.down = false; touches.clear(); togglePause(true); }
