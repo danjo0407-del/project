@@ -333,7 +333,7 @@
     s.coins = Math.min(s.coins, 9999999); s.sp = Math.min(s.sp, 9999999);
     if (!heroById(s.hero)) s.hero = 'luna';
     if (!MODES.some((m) => m.id === s.mode)) s.mode = 'arena';
-    if (!mapById(s.map)) s.map = 'random';
+    if (!mapById(s.map) || mapById(s.map).hidden) s.map = 'random';
     s.best = Math.max(s.best, sumTrophies(s));
     return s;
   }
@@ -543,7 +543,7 @@
   let flashT = 0, camPunch = 0; // 궁극기 화면 번쩍임 / 카메라 줌 펀치
   let roundClearT = 0;
   let selectedRarity = 'all';
-  let showcase = null;
+  let showcase = null, buddy = null; // 로비에 서 있는 내 캐릭터와 같이 할 친구
   let muted = false;
   let cam = { x: WORLD.w / 2, y: WORLD.h / 2, zoom: 1, shake: 0 };
   let view = { w: innerWidth, h: innerHeight, dpr: 1, safe: { t: 0, r: 0, b: 0, l: 0 } };
@@ -566,7 +566,7 @@
     return (x - nx) ** 2 + (y - ny) ** 2 < r * r;
   };
   const pointInRect = (x, y, w, pad = 0) => x > w.x - pad && x < w.x + w.w + pad && y > w.y - pad && y < w.y + w.h + pad;
-  const isFree = (x, y, r) => x > r && y > r && x < WORLD.w - r && y < WORLD.h - r && !walls.some((w) => circleRect(x, y, r + 4, w));
+  const isFree = (x, y, r) => x > bounds.x0 + r && y > bounds.y0 + r && x < bounds.x1 - r && y < bounds.y1 - r && !walls.some((w) => circleRect(x, y, r + 4, w));
 
   // ───────────────────────── 사운드 ─────────────────────────
   let audio = null;
@@ -754,10 +754,18 @@
       theme: { floorA: '#b0705a', floorB: '#bb7a62', outer: '#2a1a2a', wallSide: '#5a3a5e', wallTop: '#a67bb0', seam: '#4a2e4e', bush: '#6a8f3a', fence: '#3a2440' },
       walls: [[5, 4, 1, 1], [9, 7, 1, 1], [3, 8, 1, 1], [12, 5, 1, 1], [8, 2, 1, 1]],
       bushes: [[6, 1, 2, 1], [1, 6, 2, 2]] },
+    // 친구와 1대1 전용: 관중석 벽으로 둘러싼 작은 경기장 (bounds 안에서만 움직임)
+    { id: 'duel', name: '결투장', desc: '친구와 1대1로 붙는 작은 경기장', hidden: true,
+      bounds: { x0: 5 * CELL, y0: 3 * CELL, x1: 20 * CELL, y1: 16 * CELL },
+      theme: { floorA: '#6a4238', floorB: '#744a3e', outer: '#26101c', wallSide: '#6a3f1a', wallTop: '#a06c2c', seam: '#7a4e1e', bush: '#5a8f3a', fence: '#3a1a22' },
+      walls: [[0, 0, 25, 3], [0, 3, 5, 13], [12, 9, 1, 1], [8, 6, 2, 1], [6, 9, 1, 1]],
+      bushes: [[10, 8, 1, 3], [6, 4, 2, 1], [5, 7, 1, 1]] },
   ];
   const mapById = (id) => MAPS.find((m) => m.id === id);
   let mapId = 'random';
   const currentMap = () => mapById(mapId) || MAPS[0];
+  const FULL_BOUNDS = { x0: 0, y0: 0, x1: WORLD.w, y1: WORLD.h };
+  let bounds = FULL_BOUNDS; // 지금 맵에서 움직일 수 있는 범위
   // 개인전 출발 지점 (모든 맵에서 비워 둠)
   const FFA_SPAWNS = [[220, 200], [1000, 140], [1780, 200], [1780, 1320], [1000, 1380], [220, 1320]].map(([x, y]) => ({ x, y }));
   const ZONE = { x: WORLD.w / 2, y: WORLD.h / 2, r: 165 };
@@ -810,6 +818,7 @@
       { x: WORLD.w / 2, y: WORLD.h - 140, r: 230 }, { x: WORLD.w / 2, y: 140, r: 230 },
       ...FFA_SPAWNS.map((p) => ({ ...p, r: 150 })),
     ];
+    if (m.bounds) clear.length = 0; // 출발 지점을 직접 비워 둔 맵
     if (forMode === 'zone') clear.push({ ...ZONE, r: ZONE.r + 20 });
     W = W.filter((w) => !clear.some((c) => circleRect(c.x, c.y, c.r, w)));
     B = B.filter((b) => !W.some((w) => w.x < b.x + b.w && w.x + w.w > b.x && w.y < b.y + b.h && w.y + w.h > b.y));
@@ -817,7 +826,7 @@
   }
   function generateMap(seed) {
     const L = buildLayout(mapId, seed, mode);
-    walls = L.walls; bushes = L.bushes;
+    walls = L.walls; bushes = L.bushes; bounds = currentMap().bounds || FULL_BOUNDS;
   }
 
   function randomFreePoint(yMin, yMax, r = 30) {
@@ -893,8 +902,8 @@
         else if (m === top) e.y = w.y - e.r; else e.y = w.y + w.h + e.r;
       }
     }
-    e.x = clamp(e.x, e.r, WORLD.w - e.r);
-    e.y = clamp(e.y, e.r, WORLD.h - e.r);
+    e.x = clamp(e.x, bounds.x0 + e.r, bounds.x1 - e.r);
+    e.y = clamp(e.y, bounds.y0 + e.r, bounds.y1 - e.r);
   }
 
   function moveEntity(e, mx, my, dt) {
@@ -1101,7 +1110,7 @@
 
   function lobTarget(e, ang, aimDist, range) {
     const d = clamp(aimDist || range, 60, range);
-    return { x: clamp(e.x + Math.cos(ang) * d, 10, WORLD.w - 10), y: clamp(e.y + Math.sin(ang) * d, 10, WORLD.h - 10) };
+    return { x: clamp(e.x + Math.cos(ang) * d, bounds.x0 + 10, bounds.x1 - 10), y: clamp(e.y + Math.sin(ang) * d, bounds.y0 + 10, bounds.y1 - 10) };
   }
 
   function spawnVolley(e, ang, atk, mult, count, aimDist, opts = {}) {
@@ -2509,6 +2518,7 @@
       if (showcase) {
         const sc = showcase;
         sc.aim += dt * 0.9;
+        if (buddy) buddy.aim -= dt * 0.9;
         sc.jumpT = Math.max(0, sc.jumpT - dt);
         sc.counterT = Math.max(0, sc.counterT - dt);
         sc.invulnT = Math.max(0, sc.invulnT - dt);
@@ -2576,7 +2586,7 @@
   // ───── 3대3 팀전 ─────
   function spawnPoint(team, slot) {
     const x = WORLD.w / 2 + [0, -170, 170][slot % 3];
-    return { x, y: team === 0 ? WORLD.h - 140 : 140 };
+    return { x, y: team === 0 ? bounds.y1 - (bounds === FULL_BOUNDS ? 140 : 90) : bounds.y0 + (bounds === FULL_BOUNDS ? 140 : 90) };
   }
   // 개인전: 살아 있는 적에게서 가장 먼 출발 지점
   function ffaSpawn(e) {
@@ -2664,7 +2674,7 @@
     ui.lobby.hidden = true;
     ui.panel.hidden = true;
     document.body.classList.remove('in-lobby');
-    showcase = null;
+    showcase = buddy = null;
     paused = false;
     state = 'playing';
     Music.duck(false);
@@ -2774,7 +2784,7 @@
     ui.lobby.hidden = true;
     ui.panel.hidden = true;
     document.body.classList.remove('in-lobby');
-    showcase = null;
+    showcase = buddy = null;
     paused = false;
     state = 'playing';
     Music.duck(false);
@@ -2920,11 +2930,12 @@
 
   // ───────────────────────── 친구 대전 (WebRTC) ─────────────────────────
   // 초대한 쪽(host)이 경기를 계산하고, 초대받은 쪽(guest)은 조작을 보내고 받은 상태를 그림.
+  // 초대를 수락하면 '파티'가 되어 서로의 로비에 나란히 서고, 초대한 쪽이 시작하면 같이 경기에 들어감.
   // 서버는 초대와 연결 정보 교환만 맡고, 경기 데이터는 두 기기 사이를 바로 오감.
-  const NET_VERSION = 1;
+  const NET_VERSION = 2;
   const DUEL_TARGET = 5, DUEL_TIME = 120;
   const NET_KINDS = {
-    duel: { name: '1대1 대결', sub: `둘이서만! 먼저 ${DUEL_TARGET}킬`, friendTeam: 1 },
+    duel: { name: '1대1 결투', sub: `결투장에서 둘이서만! 먼저 ${DUEL_TARGET}킬`, friendTeam: 1, map: 'duel' },
     coop: { name: '3대3 같은 편', sub: `친구와 한 팀으로 먼저 ${TEAM_TARGET}킬`, friendTeam: 0 },
     versus: { name: '3대3 상대 편', sub: `친구와 다른 팀으로 먼저 ${TEAM_TARGET}킬`, friendTeam: 1 },
   };
@@ -2963,19 +2974,14 @@
     fail(text) { this.reset(); this.dialog('친구 대전', text, [['확인', () => this.closeDialog()]]); },
 
     // ───── 초대 ─────
-    choose(peer) {
-      if (!window.RTCPeerConnection) { this.fail('이 브라우저에서는 친구 대전을 할 수 없어요.'); return; }
+    async sendInvite(peer) {
+      if (this.ready) { this.dialog('친구와 같이 하기', '이미 친구와 함께 있어요. 다른 친구를 부르려면 먼저 헤어져 주세요.', [['확인', () => this.closeDialog()]]); return; }
       if (this.role) return;
-      this.dialog(`${peer.name}님과 같이 하기`, '어떤 경기를 할까요? 맵은 로비에서 고른 맵이에요.', [
-        ...Object.entries(NET_KINDS).map(([kind, K]) => [K.name, () => this.sendInvite(peer, kind)]),
-        ['취소', () => this.closeDialog(), true],
-      ]);
-    },
-    async sendInvite(peer, kind) {
-      this.role = 'host'; this.kind = kind; this.peer = peer; this.invite = null;
-      this.dialog(NET_KINDS[kind].name, `${peer.name}님에게 초대를 보내는 중…`, [['취소', () => this.cancel(), true]]);
+      if (!window.RTCPeerConnection) { this.fail('이 브라우저에서는 친구 대전을 할 수 없어요.'); return; }
+      this.role = 'host'; this.peer = peer; this.invite = null;
+      this.dialog('친구와 같이 하기', `${peer.name}님에게 초대를 보내는 중…`, [['취소', () => this.cancel(), true]]);
       try {
-        const { id } = await Online.api('invite', { code: peer.code, kind });
+        const { id } = await Online.api('invite', { code: peer.code, kind: 'party' });
         if (this.role !== 'host' || this.peer !== peer) return;
         this.invite = id;
       } catch (e) { this.fail(Online.errorText(e)); return; }
@@ -3009,6 +3015,8 @@
         const r = await Online.api('poll', { seen });
         this.errors = 0;
         if (seen) this.seenAt = Date.now();
+        if (this.reqSeen !== undefined && r.req !== this.reqSeen) Online.sync(true);
+        this.reqSeen = r.req;
         if (r.sig) await this.onSignal(r.sig);
         if (r.inv) this.onInvite(r.inv);
       } catch (_) { this.errors = Math.min(4, this.errors + 1); }
@@ -3016,7 +3024,7 @@
       this.schedule();
     },
     onInvite(inv) {
-      if (this.handled.has(inv.id) || !NET_KINDS[inv.kind] || state !== 'menu') return;
+      if (this.handled.has(inv.id) || inv.kind !== 'party' || state !== 'menu') return;
       const crossed = this.role === 'host' && !this.pc && this.peer.code === inv.from;
       if (this.role && !crossed) return;
       // 서로 동시에 초대했으면 코드가 뒤인 쪽이 상대의 초대를 받아들임
@@ -3026,7 +3034,7 @@
       if (crossed) { this.reset(); this.accept(inv, peer); return; }
       this.incoming = inv.id;
       SFX.round();
-      this.dialog('친구의 초대', `${inv.name}님이 ${NET_KINDS[inv.kind].name}에 초대했어요!\n${NET_KINDS[inv.kind].sub}`, [
+      this.dialog('친구의 초대', `${inv.name}님이 같이 하자고 불렀어요!`, [
         ['수락', () => this.accept(inv, peer)],
         ['거절', () => { this.incoming = null; this.closeDialog(); Online.api('signal', { code: inv.from, id: inv.id, type: 'decline' }).catch(() => {}); }, true],
       ]);
@@ -3060,8 +3068,8 @@
     async accept(inv, peer) {
       this.incoming = null;
       if (!window.RTCPeerConnection) { this.fail('이 브라우저에서는 친구 대전을 할 수 없어요.'); return; }
-      this.role = 'guest'; this.kind = inv.kind; this.peer = peer; this.invite = inv.id;
-      this.dialog(NET_KINDS[inv.kind].name, `${peer.name}님과 연결하는 중…`, [['취소', () => this.cancel(), true]]);
+      this.role = 'guest'; this.peer = peer; this.invite = inv.id;
+      this.dialog('친구와 같이 하기', `${peer.name}님과 연결하는 중…`, [['취소', () => this.cancel(), true]]);
       this.expire(35000, this.NO_ROUTE);
       try {
         const pc = this.openPeer();
@@ -3094,8 +3102,7 @@
       this.dc = dc;
       dc.onopen = () => {
         if (this.dc !== dc) return;
-        const h = currentHero();
-        this.send({ t: 'hello', v: NET_VERSION, name: Online.acc.name, hero: h.id, evo: evoLevel(h), skin: skinOf(h) });
+        this.shared = ''; this.shareMe();
       };
       dc.onmessage = (ev) => {
         if (this.dc !== dc) return;
@@ -3104,6 +3111,18 @@
         this.receive(m);
       };
       dc.onclose = () => { if (this.dc === dc && this.ready) this.lost('친구와 연결이 끊겼어요.'); };
+    },
+    // 내 캐릭터를 알림 (바뀌었을 때만)
+    shareMe() {
+      const h = currentHero(), hello = { t: 'hello', v: NET_VERSION, name: Online.acc.name, hero: h.id, evo: evoLevel(h), skin: skinOf(h) };
+      if (this.shared === JSON.stringify(hello)) return;
+      this.shared = JSON.stringify(hello); this.send(hello);
+    },
+    // 초대한 쪽이 고른 경기와 맵
+    setup(kind) {
+      if (kind) this.kind = kind;
+      this.map = NET_KINDS[this.kind].map || save.map;
+      if (this.host) this.send({ t: 'setup', kind: this.kind, map: this.map });
     },
     send(m) { if (this.dc && this.dc.readyState === 'open') this.dc.send(JSON.stringify(m)); },
     reset() {
@@ -3114,6 +3133,7 @@
       $('againButton').hidden = true;
       // 마지막 메시지가 나갈 시간을 준 뒤 닫음
       if (pc) setTimeout(() => { if (dc) dc.close(); pc.close(); }, 300);
+      if (state === 'menu') { setShowcase(currentHero()); renderLobby(); }
     },
     leave() { if (this.role) { this.send({ t: 'bye' }); this.reset(); } this.closeDialog(); },
     lost(text) {
@@ -3132,11 +3152,21 @@
           hero, name: NAME_RE.test(m.name) ? m.name : '친구',
           evo: clamp(Math.floor(Number(m.evo)) || 1, 1, EVO_MAX), skin: skinById(m.skin).id,
         };
+        const joined = !this.ready;
         this.ready = true; this.silence = 0;
-        if (this.role === 'host') { this.closeDialog(); this.startMatch(); }
+        if (joined) { this.closeDialog(); closePopups(); this.setup(); SFX.round(); }
+        if (state === 'menu') {
+          setShowcase(currentHero()); renderLobby();
+          if (joined && buddy) fx({ kind: 'portal', x: buddy.x, y: buddy.y, dur: 0.6, color: buddy.hero.color });
+        }
         return;
       }
       if (!this.ready) return;
+      if (m.t === 'lobby') { this.again[1] = false; $('againButton').hidden = true; return; }
+      if (m.t === 'setup' && this.role === 'guest') {
+        if (NET_KINDS[m.kind] && mapById(m.map)) { this.kind = m.kind; this.map = m.map; if (state === 'menu') renderLobby(); }
+        return;
+      }
       if (m.t === 'again') { this.again[1] = true; if (!this.again[0]) $('againButton').textContent = '한 판 더 (친구가 기다려요)'; this.tryAgain(); return; }
       if (this.role === 'host') {
         const r = this.remote;
@@ -3154,7 +3184,8 @@
     // ───── host: 경기 계산 + 상태 보내기 ─────
     startMatch() {
       this.again = [false, false];
-      mode = 'team';
+      this.setup();
+      mode = 'team'; mapId = this.map;
       this.ids = 0; this.shadows = [new Map(), new Map(), new Map(), new Map()];
       this.outFx = []; this.outBurst = []; this.sentFx = new WeakSet(); this.sentWalls = null; this.sendT = 0;
       startTeamGame(currentHero());
@@ -3264,7 +3295,7 @@
     // ───── guest: 받은 상태를 그리기 ─────
     guestStart(m) {
       if (!NET_KINDS[m.kind]) return;
-      this.closeDialog();
+      this.closeDialog(); closePopups();
       this.again = [false, false];
       mode = 'team'; mapId = mapById(m.map) ? m.map : 'random'; this.kind = m.kind;
       this.flip = m.team === 1; this.meId = m.me; this.objs = [new Map(), new Map(), new Map(), new Map()];
@@ -3420,8 +3451,9 @@
           this.sendT -= dt;
           if (this.sendT <= 0) { this.sendT = Math.max(0, this.sendT + 1 / 30); this.sendSnapshot(); }
         }
-      } else if ((this.sendT -= dt) <= 0) { this.sendT = 1; this.send({ t: 'ping' }); }
-      if (this.silence > 15) this.lost('친구와 연결이 끊겼어요.');
+      } else if ((this.sendT -= dt) <= 0) { this.sendT = 1; this.shareMe(); this.send({ t: 'ping' }); }
+      // 로비에서는 잠깐 다른 앱을 보고 와도 되게 오래 기다림
+      if (this.silence > (state === 'playing' ? 15 : 90)) this.lost('친구와 연결이 끊겼어요.');
     },
     finish() {
       if (state !== 'playing') return;
@@ -3452,16 +3484,46 @@
     const h = heroById(save.hero);
     return h && isUnlocked(h) ? h : HEROES.find(isUnlocked);
   }
+  const BUDDY_GAP = 105;
+  function lobbyEntity(h, evo, skin, dx) {
+    const e = makeEntity(h, 0, WORLD.w / 2 + dx, WORLD.h - 200);
+    e.evo = evo; e.evoSkill = evo >= 2 ? (EVO_OF[h.id] || ['aegis'])[0] : null;
+    e.awakened = evo >= EVO_MAX;
+    e.skin = skin;
+    e.aim = Math.PI / 2;
+    return e;
+  }
   function setShowcase(h) {
-    showcase = makeEntity(h, 0, WORLD.w / 2, WORLD.h - 200);
-    showcase.evo = evoLevel(h); showcase.evoSkill = showcase.evo >= 2 ? (EVO_OF[h.id] || ['aegis'])[0] : null;
-    showcase.awakened = showcase.evo >= EVO_MAX;
-    showcase.skin = skinOf(h);
-    showcase.aim = Math.PI / 2;
-    entities = [showcase];
+    const F = Net.ready && Net.friend;
+    showcase = lobbyEntity(h, evoLevel(h), skinOf(h), 0);
+    buddy = F ? lobbyEntity(F.hero, F.evo, F.skin, BUDDY_GAP) : null;
+    entities = buddy ? [showcase, buddy] : [showcase];
+  }
+  // + 버튼(또는 친구 이름표)을 내 캐릭터 옆자리에 붙임
+  function placePartySlot() {
+    if (state !== 'menu' || !showcase) return;
+    const x = showcase.x + BUDDY_GAP, s = R3 ? R3.proj(x, buddy ? 34 : 45, showcase.y) : { x: view.w / 2 + BUDDY_GAP, y: view.h / 2 };
+    const half = party.slot.offsetWidth / 2 + 6, sx = clamp(s.x, half, Math.max(half, view.w - half)); // 좁은 화면에서도 잘리지 않게
+    party.slot.style.transform = `translate(${Math.round(sx)}px, ${Math.round(s.y)}px) translate(-50%, -50%)`;
+  }
+  function renderParty() {
+    const on = Net.ready, guest = Net.guest, K = NET_KINDS[Net.kind];
+    party.slot.hidden = !Online.enabled;
+    party.add.hidden = on; party.tag.hidden = !on;
+    ui.modeTabs.hidden = on; party.tabs.hidden = !on;
+    ui.mapButton.disabled = on && (guest || !!K.map);
+    ui.playButton.disabled = guest;
+    ui.playButton.textContent = guest ? '친구가 시작하면 출발!' : on ? '같이 시작' : '플레이';
+    ui.playButton.classList.toggle('waiting', guest);
+    if (!on) return;
+    party.name.textContent = Net.friend.name;
+    for (const b of party.tabs.querySelectorAll('[data-kind]')) {
+      const active = b.dataset.kind === Net.kind;
+      b.classList.toggle('active', active); b.setAttribute('aria-pressed', String(active)); b.disabled = guest;
+    }
   }
   function showLobby() {
-    if (Net.role) Net.leave();
+    if (Net.ready) Net.send({ t: 'lobby' }); else if (Net.role) Net.leave();
     mode = save.mode; mapId = save.map;
     state = 'menu';
     player = null;
@@ -3507,8 +3569,12 @@
       x.setAttribute('aria-pressed', String(on));
     }
     if (state === 'menu' && (!showcase || showcase.hero !== h || showcase.skin !== skinOf(h))) setShowcase(h);
-    ui.mapName.textContent = currentMap().name;
-    drawMapPreview(ui.mapThumb, mapId);
+    if (Net.host && Net.map !== (NET_KINDS[Net.kind].map || save.map)) Net.setup();
+    if (Net.ready) Net.shareMe();
+    renderParty();
+    const shown = Net.ready ? mapById(Net.map) : currentMap();
+    ui.mapName.textContent = shown.name;
+    drawMapPreview(ui.mapThumb, shown.id);
     updateSaveStatus();
   }
   // 맵 미리보기 (위에서 본 작은 지도)
@@ -3643,7 +3709,7 @@
     if (panelKind === 'map') {
       ui.panelTitle.textContent = '맵 고르기';
       ui.panelBody.innerHTML = `<p class="panel-note">모든 모드에서 고른 맵으로 싸워요. 지형은 양쪽이 공평하도록 대칭이에요.</p>
-        <div class="map-list">${MAPS.map((m) => `<button type="button" class="map-card${m.id === mapId ? ' selected' : ''}" data-map="${m.id}" aria-pressed="${m.id === mapId}">
+        <div class="map-list">${MAPS.filter((m) => !m.hidden).map((m) => `<button type="button" class="map-card${m.id === mapId ? ' selected' : ''}" data-map="${m.id}" aria-pressed="${m.id === mapId}">
           <canvas width="200" height="152" aria-hidden="true"></canvas><b>${m.name}</b><span>${m.desc}</span></button>`).join('')}</div>`;
       for (const b of ui.panelBody.querySelectorAll('.map-card')) drawMapPreview(b.querySelector('canvas'), b.dataset.map);
       return;
@@ -3872,6 +3938,23 @@
       if (el) { el.innerHTML = '<p class="panel-note"></p>'; el.firstChild.textContent = Online.errorText(e); }
     });
   }
+  function personRow(p, buttons) {
+    const hero = heroById(p.hero) || HEROES[0], li = document.createElement('li');
+    li.style.setProperty('--hc', hero.color);
+    const av = document.createElement('span'); av.className = 'avatar sm'; av.textContent = hero.name[0];
+    const info = document.createElement('span'); info.className = 'friend-info';
+    const nm = document.createElement('b'); nm.textContent = p.name;
+    const sub = document.createElement('small'); sub.textContent = `트로피 ${p.trophies.toLocaleString()} · ${seenText(p.seen)}`;
+    info.append(nm, sub); li.append(av, info);
+    for (const [act, label] of buttons) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.act = act; b.dataset.friend = p.code; b.dataset.name = p.name; b.textContent = label;
+      b.setAttribute('aria-label', `${p.name} ${label}`);
+      if (act === 'remove' || act === 'reject') b.className = 'quiet';
+      li.appendChild(b);
+    }
+    return li;
+  }
   function renderFriendLists({ friends, requests }) {
     Online.requests = requests.length; renderProfile();
     const box = document.getElementById('friendLists');
@@ -3880,23 +3963,7 @@
     const section = (title, people, buttons) => {
       const h = document.createElement('h2'); h.textContent = `${title} ${people.length}`; box.appendChild(h);
       const ul = document.createElement('ul'); ul.className = 'friend-list'; box.appendChild(ul);
-      for (const p of people) {
-        const hero = heroById(p.hero) || HEROES[0], li = document.createElement('li');
-        li.style.setProperty('--hc', hero.color);
-        const av = document.createElement('span'); av.className = 'avatar sm'; av.textContent = hero.name[0];
-        const info = document.createElement('span'); info.className = 'friend-info';
-        const nm = document.createElement('b'); nm.textContent = p.name;
-        const sub = document.createElement('small'); sub.textContent = `트로피 ${p.trophies.toLocaleString()} · ${seenText(p.seen)}`;
-        info.append(nm, sub); li.append(av, info);
-        for (const [act, label] of buttons) {
-          const b = document.createElement('button');
-          b.type = 'button'; b.dataset.act = act; b.dataset.friend = p.code; b.dataset.name = p.name; b.textContent = label;
-          b.setAttribute('aria-label', `${p.name} ${label}`);
-          if (act !== 'accept' && act !== 'play') b.className = 'quiet';
-          li.appendChild(b);
-        }
-        ul.appendChild(li);
-      }
+      for (const p of people) ul.appendChild(personRow(p, buttons));
     };
     if (requests.length) section('받은 친구 요청', requests, [['accept', '수락'], ['reject', '거절']]);
     section('내 친구', friends, [['play', '같이 하기'], ['remove', '삭제']]);
@@ -3905,7 +3972,7 @@
   async function friendAction(b, msg) {
     const act = b.dataset.act;
     if (act === 'copycode') { msg(await copyText(Online.acc.uid) ? '친구 코드를 복사했어요.' : '코드를 직접 적어 주세요.'); return; }
-    if (act === 'play') { Net.choose({ code: b.dataset.friend, name: b.dataset.name }); return; }
+    if (act === 'play') { Net.sendInvite({ code: b.dataset.friend, name: b.dataset.name }); return; }
     if (act === 'remove' && b.dataset.confirm !== '1') { b.dataset.confirm = '1'; b.textContent = '정말 삭제?'; return; }
     b.disabled = true;
     try {
@@ -3927,6 +3994,57 @@
   ui.panelBody.addEventListener('keydown', (ev) => {
     if (ev.key !== 'Enter' || ev.isComposing) return;
     if (ev.target.id === 'renameInput' || ev.target.id === 'friendInput') ev.target.nextElementSibling.click();
+  });
+  // ───── + 버튼: 이름으로 친구 부르기 ─────
+  const party = { slot: $('partySlot'), add: $('partyAdd'), tag: $('partyTag'), name: $('partyName'), leave: $('partyLeave'), tabs: $('partyTabs'),
+    overlay: $('partyOverlay'), form: $('partyForm'), input: $('partyInput'), msg: $('partyMsg'), list: $('partyList'), go: $('partyGo') };
+  function closePopups() { for (const el of [party.overlay, nameUi.overlay, ui.panel, ui.menu]) el.hidden = true; }
+  const showPeople = (people) => party.list.replaceChildren(...people.map((p) => personRow(p, [p.friend === false ? ['ask', '친구 요청'] : ['call', '부르기']])));
+  function callFriend(p) { party.overlay.hidden = true; Net.sendInvite({ code: p.code, name: p.name }); }
+  async function openParty() {
+    if (!Online.acc.name) { openNameDialog(false); return; }
+    party.input.value = ''; party.list.replaceChildren(); party.overlay.hidden = false;
+    party.msg.textContent = Online.acc.uid ? '' : '아직 서버에 연결되지 않았어요. 잠시 뒤에 다시 해 주세요.';
+    if (!isTouch) party.input.focus({ preventScroll: true });
+    if (!Online.acc.uid) return;
+    try {
+      const { friends } = await Online.api('friends');
+      if (!party.input.value && !party.list.childElementCount) showPeople(friends);
+    } catch (e) { party.msg.textContent = Online.errorText(e); }
+  }
+  party.form.addEventListener('submit', async (ev) => {
+    ev.preventDefault();
+    if (party.go.disabled) return;
+    const name = cleanInput(party.input.value);
+    party.go.disabled = true; party.msg.textContent = '찾는 중…';
+    try {
+      const { people } = await Online.api('find', { name });
+      party.msg.textContent = !people.length ? `‘${name}’님을 찾지 못했어요. 친구가 이 게임에서 정한 이름을 똑같이 써 주세요.`
+        : people[0].friend ? '같은 이름의 친구가 여럿이에요. 골라 주세요.'
+        : '아직 친구가 아니에요. 친구 요청을 보내고, 수락하면 다시 불러 주세요.';
+      if (people.length === 1 && people[0].friend) callFriend(people[0]); else showPeople(people);
+    } catch (e) { party.msg.textContent = Online.errorText(e); }
+    party.go.disabled = false;
+  });
+  party.list.addEventListener('click', async (ev) => {
+    const b = ev.target.closest('button[data-act]');
+    if (!b) return;
+    const p = { code: b.dataset.friend, name: b.dataset.name };
+    if (b.dataset.act === 'call') { callFriend(p); return; }
+    b.disabled = true;
+    try {
+      const r = await Online.api('add', { code: p.code });
+      Online.requests = r.requests.length; renderProfile();
+      if (r.accepted) callFriend(p);
+      else { b.textContent = '보냈어요'; party.msg.textContent = `${p.name}님에게 친구 요청을 보냈어요. 친구가 [친구] 버튼에서 수락하면 다시 불러 주세요.`; }
+    } catch (e) { b.disabled = false; party.msg.textContent = Online.errorText(e); }
+  });
+  party.add.addEventListener('click', openParty);
+  $('partyClose').addEventListener('click', () => { party.overlay.hidden = true; });
+  party.leave.addEventListener('click', () => Net.leave());
+  party.tabs.addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-kind]');
+    if (b && Net.host) { Net.setup(b.dataset.kind); renderLobby(); }
   });
   $('friendButton').addEventListener('click', () => openPanel('friends'));
   $('profilePill').addEventListener('click', () => openPanel('friends'));
@@ -4091,7 +4209,7 @@
     Music.refresh();
   });
   ui.restart.addEventListener('click', () => { showLobby(); Online.sync(true); });
-  ui.playButton.addEventListener('click', () => startGame(currentHero()));
+  ui.playButton.addEventListener('click', () => { if (!Net.ready) startGame(currentHero()); else if (Net.host) Net.startMatch(); });
   ui.plate.addEventListener('click', openPicker);
   ui.menuClose.addEventListener('click', closePicker);
   ui.roadButton.addEventListener('click', () => openPanel('road'));
@@ -5414,7 +5532,7 @@
         armL.rotation.z = 0.15 - w * 0.6;
         armR.rotation.z = 1.25 + w * 0.08;
         pivot.rotation.z = -0.08;
-      } else if (e === showcase) {
+      } else if (e === showcase || e === buddy) {
         armL.rotation.z = 0.15 + Math.sin(t * 2.2) * 0.12;
         armL.rotation.x = 0.22 + Math.sin(t * 1.7) * 0.06;
       }
@@ -5521,7 +5639,7 @@
         const moving = Math.hypot(e.vx || 0, e.vy || 0) > 10;
         ud.rig.position.y = (moving && !paused ? Math.abs(Math.sin(now * 14)) * 4 : 0)
           + (e.jumpT > 0 ? Math.sin((1 - e.jumpT / 0.42) * Math.PI) * 70 : 0)
-          + (e === showcase ? Math.abs(Math.sin(now * 2.2)) * 6 : 0);
+          + (e === showcase || e === buddy ? Math.abs(Math.sin(now * 2.2 + (e === buddy ? 1 : 0))) * 6 : 0);
         const op = (e.team === 0 && e.inBush ? 0.5 : 1) * (e.isClone ? 0.6 : 1) * (e.cloakT > 0 ? 0.28 : 1);
         for (const m of ud.mats) m.opacity = op;
         ud.body.emissive.setHex(e.flash > 0 ? 0xffffff : e.frozenT > 0 ? 0x0c4a6e : e.burnT > 0 ? 0x7c2d12 : e.slowT > 0 ? 0x1e4a7a : e.isClone ? 0x3b0764 : (ud.skinGlow ? (Math.sin(now * 3) > -0.2 ? ud.skinGlow : 0x000000) : 0x000000));
@@ -5605,9 +5723,9 @@
       const aspect = view.w / view.h;
       if (state === 'menu' && showcase) {
         const kk = clamp(0.95 / aspect, 1, 2);
-        camPos.x = showcase.x; camPos.y = showcase.y;
-        camera.position.set(showcase.x, 165 * kk, showcase.y + 330 * kk);
-        camera.lookAt(showcase.x, 42, showcase.y + (aspect < 0.8 ? 105 : 95) * kk);
+        camPos.x = showcase.x + (buddy ? BUDDY_GAP / 2 : 0); camPos.y = showcase.y;
+        camera.position.set(camPos.x, 165 * kk, showcase.y + 330 * kk);
+        camera.lookAt(camPos.x, 42, showcase.y + (aspect < 0.8 ? 105 : 95) * kk);
         camera.updateMatrixWorld();
         return;
       }
@@ -6305,6 +6423,7 @@
     updateCamera(dt);
     render();
     updateHUD();
+    placePartySlot();
     requestAnimationFrame(frame);
   }
 

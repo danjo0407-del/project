@@ -711,3 +711,31 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .net-buttons button.quiet { background: #334155; }
 #againButton[hidden] { display: none; }
 #againButton { margin-right: 8px; }
+
+/* ───────── 내 캐릭터 옆 친구 자리 ───────── */
+.party-slot { position: absolute; left: 0; top: 0; z-index: 1; }
+.party-slot[hidden], .party-add[hidden], .party-tag[hidden], .mode-tabs[hidden] { display: none; }
+.party-add { display: grid; justify-items: center; gap: 4px; padding: 0; border: 0; background: none; color: #fff; }
+.party-add b { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 50%; border: 3px dashed #93c5fd; background: rgba(8, 15, 30, 0.7); font-size: 38px; font-weight: 700; line-height: 1; }
+.party-add span { padding: 2px 8px; border-radius: 99px; background: rgba(8, 15, 30, 0.75); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.party-add:hover b { background: #1e3a66; }
+.party-add:focus-visible { outline: none; }
+.party-add:focus-visible b { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.party-tag { display: flex; align-items: center; gap: 6px; padding: 3px 12px; font-size: 14px; pointer-events: none; border-radius: 99px; background: rgba(8, 15, 30, 0.82); color: #fff; white-space: nowrap; }
+#partyOverlay { z-index: 21; }
+#partyTabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#partyTabs button { padding: 8px 2px; text-align: center; }
+#partyTabs button strong { font-size: 13px; white-space: nowrap; }
+#partyTabs button span { font-size: 11px; }
+#partyTabs #partyLeave { background: #4c1d2b; }
+#partyTabs button:disabled { opacity: 0.55; cursor: default; }
+#partyTabs button.active:disabled { opacity: 1; }
+.map-button:disabled { cursor: default; }
+.map-button:disabled .map-change { display: none; }
+.lobby .play-button.waiting { font-size: 18px; filter: grayscale(0.7); cursor: default; }
+#partyList { max-height: 34vh; overflow-y: auto; padding: 0; margin: 0; text-align: left; }
+/* 휴대폰 가로: 메뉴 버튼을 두 줄로 놓아 플레이 버튼이 화면 밖으로 밀리지 않게 함 */
+@media (max-height: 500px) {
+  .lobby-links { display: grid; grid-template-columns: auto auto; gap: 6px; }
+  .lobby-links button { padding: 4px 10px; font-size: 13px; }
+}

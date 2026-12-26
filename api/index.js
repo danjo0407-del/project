@@ -3,6 +3,7 @@
 //   u:<코드>  이름, 이어하기 열쇠의 해시, 친구에게 보이는 요약
 //   s:<코드>  저장 데이터와 버전(rev)
 //   f:<코드>  친구 목록      r:<코드>  받은 친구 요청
+//   n:<이름>  그 이름을 쓰는 사람들의 코드 (이름으로 찾기용. 바뀐 이름이 남을 수 있어 찾을 때 다시 확인)
 // 대전 초대(inv)와 연결 정보(sig)는 u:<코드> 안의 우편함 칸에 잠깐 넣어 두고, 상대가 poll로 가져감
 const crypto = require('node:crypto');
 
@@ -10,7 +11,7 @@ const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // 헷갈리는 0/O, 1/I �
 const NAME_RE = /^[가-힣ㄱ-ㅎㅏ-ㅣA-Za-z0-9_]{2,10}$/;
 const CODE_RE = /^[A-HJ-NP-Z2-9]{8}$/;
 const MAIL_TTL = 60000, MAX_SIGNAL = 12000;
-const MATCH_KINDS = ['duel', 'coop', 'versus'], SIGNALS = ['accept', 'decline', 'answer', 'cancel'];
+const MATCH_KINDS = ['party'], SIGNALS = ['accept', 'decline', 'answer', 'cancel'];
 const MAX_SAVE = 24000, MAX_FRIENDS = 50, MAX_REQUESTS = 50;
 
 const k = (type, id) => `csa:${type}:${id}`;
@@ -75,6 +76,7 @@ const mail = (raw) => {
   const m = raw ? JSON.parse(raw) : null;
   return m && Date.now() - m.at < MAIL_TTL ? m : null;
 };
+const nameKey = (name) => k('n', name.toLowerCase());
 async function needFriend(uid, code) {
   const [ok] = await redis(['SISMEMBER', k('f', uid), code]);
   need(ok, 403, 'not_friend');
@@ -88,12 +90,14 @@ redis.call('HSET', KEYS[1], 'rev', rev + 1, 'data', ARGV[2])
 redis.call('HSET', KEYS[2], 'trophies', ARGV[3], 'hero', ARGV[4], 'seen', ARGV[5])
 return {1, rev + 1}`;
 
+async function profiles(ids) {
+  if (!ids.length) return [];
+  const rows = await redis(...ids.map((id) => ['HMGET', k('u', id), 'name', 'trophies', 'hero', 'seen']));
+  return rows.map(([name, trophies, hero, seen], i) => ({ code: ids[i], name, trophies: Number(trophies) || 0, hero, seen: Number(seen) || 0 }));
+}
 async function friendList(uid) {
   const [friends, requests] = await redis(['SMEMBERS', k('f', uid)], ['SMEMBERS', k('r', uid)]);
-  const ids = [...friends, ...requests];
-  if (!ids.length) return { friends: [], requests: [] };
-  const rows = await redis(...ids.map((id) => ['HMGET', k('u', id), 'name', 'trophies', 'hero', 'seen']));
-  const people = rows.map(([name, trophies, hero, seen], i) => ({ code: ids[i], name, trophies: Number(trophies) || 0, hero, seen: Number(seen) || 0 }));
+  const people = await profiles([...friends, ...requests]);
   return {
     friends: people.slice(0, friends.length).filter((p) => p.name).sort((a, b) => b.trophies - a.trophies),
     requests: people.slice(friends.length).filter((p) => p.name),
@@ -111,7 +115,7 @@ const OPS = {
     need(isNew === 1, 503, 'try_again');
     await redis(
       ['HSET', k('u', uid), 'name', name, 'trophies', s.trophies, 'hero', s.hero, 'seen', Date.now()],
-      ['HSET', k('s', uid), 'rev', 1, 'data', s.data],
+      ['HSET', k('s', uid), 'rev', 1, 'data', s.data], ['SADD', nameKey(name), uid],
     );
     return { uid, key, name, rev: 1 };
   },
@@ -119,6 +123,7 @@ const OPS = {
     const me = await auth(body);
     const [[rev, data], requests] = await redis(
       ['HMGET', k('s', me.uid), 'rev', 'data'], ['SCARD', k('r', me.uid)], ['HSET', k('u', me.uid), 'seen', Date.now()],
+      ['SADD', nameKey(me.name), me.uid],
     );
     return { name: me.name, rev: Number(rev) || 0, save: data ? JSON.parse(data) : null, requests };
   },
@@ -132,8 +137,18 @@ const OPS = {
   },
   async rename(body) {
     const me = await auth(body), name = cleanName(body.name);
-    await redis(['HSET', k('u', me.uid), 'name', name]);
+    await redis(['HSET', k('u', me.uid), 'name', name], ['SREM', nameKey(me.name), me.uid], ['SADD', nameKey(name), me.uid]);
     return { name };
+  },
+  // 이름으로 찾기: 내 친구를 먼저, 없으면 같은 이름을 쓰는 다른 사람들
+  async find(body) {
+    const { uid } = await auth(body), name = cleanName(body.name).toLowerCase();
+    await limit('find', uid, 60, 3600);
+    const same = (p) => p.name && p.name.toLowerCase() === name;
+    const friends = (await friendList(uid)).friends.filter(same);
+    if (friends.length) return { people: friends.map((p) => ({ ...p, friend: true })) };
+    const [ids] = await redis(['SRANDMEMBER', nameKey(name), 10]);
+    return { people: (await profiles(ids.filter((id) => id !== uid))).filter(same).map((p) => ({ ...p, friend: false })) };
   },
   async friends(body) { return friendList((await auth(body)).uid); },
   async add(body) {
@@ -147,7 +162,7 @@ const OPS = {
     need(exists, 404, 'no_player');
     need(!already, 409, 'already');
     need(mine < MAX_FRIENDS && theirs < MAX_FRIENDS && waiting < MAX_REQUESTS, 409, 'full');
-    if (theyAsked) await link(uid, code); else await redis(['SADD', k('r', code), uid]);
+    if (theyAsked) await link(uid, code); else await redis(['SADD', k('r', code), uid], ['HSET', k('u', code), 'req', Date.now()]); // req: 로비에 새 요청을 바로 알림
     return { accepted: !!theyAsked, ...(await friendList(uid)) };
   },
   async accept(body) {
@@ -170,9 +185,9 @@ const OPS = {
   },
   // 로비에서 몇 초마다 부르므로 Redis 명령을 하나만 씀
   async poll(body) {
-    const { uid, rest } = await auth(body, 'inv', 'sig');
+    const { uid, rest } = await auth(body, 'inv', 'sig', 'req');
     if (body.seen) await redis(['HSET', k('u', uid), 'seen', Date.now()]);
-    return { inv: mail(rest[0]), sig: mail(rest[1]) };
+    return { inv: mail(rest[0]), sig: mail(rest[1]), req: Number(rest[2]) || 0 };
   },
   async invite(body) {
     const { uid, name } = await auth(body), code = cleanCode(body.code);

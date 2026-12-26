@@ -91,6 +91,11 @@
           </button>
         </div>
 
+        <div class="party-slot" id="partySlot">
+          <button type="button" class="party-add" id="partyAdd" aria-label="이름으로 친구 부르기"><b aria-hidden="true">+</b><span>친구 부르기</span></button>
+          <div class="party-tag" id="partyTag" hidden><strong id="partyName"></strong></div>
+        </div>
+
         <div class="lobby-bottom">
           <div class="lobby-links">
             <button type="button" id="evoButton" class="evo-link">진화</button>
@@ -105,6 +110,12 @@
               <button type="button" data-mode="team" aria-pressed="false"><strong>3대3 팀전</strong><span>먼저 10킬</span></button>
               <button type="button" data-mode="zone" aria-pressed="false"><strong>점령전</strong><span>중앙 구역 100점 먼저</span></button>
               <button type="button" data-mode="ffa" aria-pressed="false"><strong>개인전 난투</strong><span>6명 중 1위</span></button>
+            </div>
+            <div class="mode-tabs" id="partyTabs" aria-label="친구와 할 경기" hidden>
+              <button type="button" data-kind="duel"><strong>1대1 결투</strong><span>먼저 5킬</span></button>
+              <button type="button" data-kind="coop"><strong>같은 편</strong><span>3대3 팀전</span></button>
+              <button type="button" data-kind="versus"><strong>상대 편</strong><span>3대3 팀전</span></button>
+              <button type="button" id="partyLeave"><strong>헤어지기</strong><span>혼자 하기</span></button>
             </div>
             <button type="button" class="map-button" id="mapButton" aria-label="맵 고르기">
               <canvas id="mapThumb" width="96" height="73" aria-hidden="true"></canvas>
@@ -163,6 +174,19 @@
             <button type="button" id="nameSwap"></button>
             <button type="button" id="nameCancel">취소</button>
           </div>
+        </form>
+      </section>
+      <section class="overlay" id="partyOverlay" hidden>
+        <form class="dialog name-dialog" id="partyForm" role="dialog" aria-modal="true" aria-labelledby="partyTitle">
+          <h1 id="partyTitle">친구 부르기</h1>
+          <p>친구 이름을 쓰면 내 캐릭터 옆에 나타나고, 같은 게임에 함께 들어가요.</p>
+          <div class="friend-form">
+            <input id="partyInput" type="text" maxlength="10" autocomplete="off" spellcheck="false" placeholder="친구 이름" aria-label="친구 이름" />
+            <button type="submit" id="partyGo">부르기</button>
+          </div>
+          <p class="panel-msg" id="partyMsg" aria-live="polite"></p>
+          <ul class="friend-list" id="partyList"></ul>
+          <div class="name-links"><button type="button" id="partyClose">닫기</button></div>
         </form>
       </section>
       <section class="overlay" id="netOverlay" hidden>
