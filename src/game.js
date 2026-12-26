@@ -194,9 +194,11 @@
   const heroById = (id) => HEROES.find((h) => h.id === id);
   const unlockAt = (id) => (ROAD.find((r) => r.hero === id) || { at: 0 }).at;
   // ───── 진화 (코인 + SP로 캐릭터를 강화하고 새 능력 해금) ─────
-  const EVO_MAX = 5;
+  const EVO_MAX = 10;
+  const AWAKEN_LV = 5; // 각성은 5단계, 그 위로 6~10단계 초월 진화
   const EVO_STAT = 0.06; // 단계마다 체력·공격력 +6%
-  const EVO_COST = [null, null, { coin: 60, sp: 20 }, { coin: 150, sp: 50 }, { coin: 300, sp: 100 }, { coin: 500, sp: 180 }];
+  const EVO_COST = [null, null, { coin: 60, sp: 20 }, { coin: 150, sp: 50 }, { coin: 300, sp: 100 }, { coin: 500, sp: 180 },
+    { coin: 750, sp: 260 }, { coin: 1000, sp: 350 }, { coin: 1300, sp: 450 }, { coin: 1650, sp: 560 }, { coin: 2000, sp: 700 }];
   const EVO_SKILLS = {
     rush: { name: '질풍 돌진', cd: 8, color: '#f97316', desc: '앞으로 순식간에 돌진, 부딪힌 적에게 큰 피해 (돌진 중 무적)' },
     mend: { name: '회복 펄스', cd: 12, color: '#4ade80', desc: '나와 주변 아군의 체력을 35% 회복' },
@@ -243,6 +245,11 @@
       { lv: 3, name: `패시브: ${evoPassiveOf(h).name}`, desc: evoPassiveOf(h).desc, kind: 'passive' },
       { lv: 4, name: '탄약 +1', desc: '탄창이 3발에서 4발로 늘어남', kind: 'ammo' },
       { lv: 5, name: `각성 기술: ${awakenOf(h).name}`, desc: `${awakenOf(h).desc} · T키 / 각성 버튼 — 그리고 궁극기 50% 충전 상태로 시작·부활, 진화 스킬 쿨타임 -30%, 황금 왕관`, kind: 'awaken' },
+      { lv: 6, name: '빠른 장전', desc: '탄약 장전 속도 +20%', kind: 'reload' },
+      { lv: 7, name: '빛의 날개', desc: '궁극기가 20% 더 빨리 차오름 · 등에 빛나는 날개', kind: 'wing' },
+      { lv: 8, name: '탄약 +1', desc: '탄창이 4발에서 5발로 늘어남', kind: 'ammo' },
+      { lv: 9, name: '스킬 가속', desc: '진화 스킬·각성 기술 대기시간 -25%', kind: 'haste' },
+      { lv: 10, name: '초월', desc: '받는 피해 -12% · 이동 속도 +8% · 무지개 왕관과 발밑 무지개 고리', kind: 'transcend' },
     ];
   }
   // ───── 스킨 (코인으로 사서 캐릭터마다 입히기) ─────
@@ -907,6 +914,7 @@
     if (e.cloakT > 0) spd *= 1.15;
     if (e.giantT > 0) spd *= 0.92;
     if (e.passive === 'swift') spd *= 1.12;
+    if (e.transcend) spd *= 1.08;
     e.vx = mx * spd; e.vy = my * spd;
     e.x += e.vx * dt; e.y += e.vy * dt;
     resolveWalls(e);
@@ -1707,11 +1715,15 @@
     e.evo = lv;
     e.maxHp = e.hp = Math.round(e.maxHp * m);
     e.dmgMul *= m;
-    e.maxAmmo = lv >= 4 ? MAX_AMMO + 1 : MAX_AMMO; e.ammo = e.maxAmmo;
+    e.maxAmmo = MAX_AMMO + (lv >= 4 ? 1 : 0) + (lv >= 8 ? 1 : 0); e.ammo = e.maxAmmo;
+    e.reloadMul = lv >= 6 ? 1.2 : 1;
+    if (lv >= 7) e.chargeNeed *= 0.8;
+    e.skillHaste = lv >= 9 ? 0.75 : 1;
+    e.transcend = lv >= 10;
     e.evoSkill = lv >= 2 ? (EVO_OF[h.id] || ['aegis'])[0] : null; e.evoCd = 0;
     e.passive = lv >= 3 ? (EVO_OF[h.id] || ['aegis', 'iron'])[1] : null;
     if (e.passive === 'focus') e.chargeNeed *= 0.77;
-    e.awakened = lv >= 5;
+    e.awakened = lv >= AWAKEN_LV;
     e.awakenSkill = e.awakened ? (EVO_OF[h.id] || ['aegis'])[0] : null; e.awCd = e.isBot ? rand(4, 9) : 3;
     if (e.awakened) e.charge = 0.5;
   }
@@ -1722,7 +1734,7 @@
     else { const h = player ? player.hero : currentHero(); base = Math.round(evoLevel(h) * 0.6 + heroTrophies(h) / 110 + 1.3); }
     return clamp(base + (Math.random() < 0.3 ? -1 : Math.random() < 0.15 ? 1 : 0), 1, EVO_MAX);
   }
-  function evoCdOf(e) { return EVO_SKILLS[e.evoSkill].cd * (e.awakened ? 0.7 : 1); }
+  function evoCdOf(e) { return EVO_SKILLS[e.evoSkill].cd * (e.awakened ? 0.7 : 1) * (e.skillHaste || 1); }
   // ───── 각성 기술 (최종 진화) ─────
   function tryAwaken(e, ang) {
     if (Net.guest) return Net.act('awaken', ang);
@@ -1730,7 +1742,7 @@
     const A = AWAKEN_SKILLS[e.awakenSkill], base = e.hero.atk.dmg * e.hero.atk.count;
     const foes = entities.filter((o) => o.alive && o.team !== e.team && !o.isTurret && canSee(e, o));
     if (e.awakenSkill === 'cloak' && !foes.some((o) => dist(o, e) < 650)) return false;
-    e.awCd = A.cd;
+    e.awCd = A.cd * (e.skillHaste || 1);
     fx({ kind: 'callout', x: e.x, y: e.y, label: '각성! ' + A.name, color: A.color, dur: 1.2, src: e });
     fx({ kind: 'pillar', x: e.x, y: e.y, dur: 0.7, color: '#facc15', w: 54 });
     fx({ kind: 'shock', x: e.x, y: e.y, maxR: 140, dur: 0.45, color: A.color, cracks: [] });
@@ -2000,6 +2012,7 @@
       if (Math.random() < 0.3) floatText(target.x, target.y - 50, '회피', '#e2e8f0');
       return;
     }
+    if (target.transcend) amount *= 0.88;
     if (target.counterT > 0) {
       amount *= 0.2;
       if (src && src.alive && !src.isTurret && src.team !== target.team && dist(src, target) < 220) {
@@ -2139,7 +2152,7 @@
 
     e.cd -= dt;
     if (e.ammo < e.maxAmmo) {
-      e.reloadT += dt * (e.frenzyT > 0 ? 2 : 1) * (e.passive === 'rapid' ? 1.33 : 1);
+      e.reloadT += dt * (e.frenzyT > 0 ? 2 : 1) * (e.passive === 'rapid' ? 1.33 : 1) * (e.reloadMul || 1);
       if (e.reloadT >= e.hero.atk.reload) { e.ammo += 1; e.reloadT = 0; }
     } else e.reloadT = 0;
 
@@ -3455,7 +3468,7 @@
   function setShowcase(h) {
     showcase = makeEntity(h, 0, WORLD.w / 2, WORLD.h - 200);
     showcase.evo = evoLevel(h); showcase.evoSkill = showcase.evo >= 2 ? (EVO_OF[h.id] || ['aegis'])[0] : null;
-    showcase.awakened = showcase.evo >= EVO_MAX;
+    showcase.awakened = showcase.evo >= AWAKEN_LV;
     showcase.skin = skinOf(h);
     showcase.aim = Math.PI / 2;
     entities = [showcase];
@@ -3491,8 +3504,9 @@
     ui.coins.textContent = save.coins.toLocaleString();
     ui.sp.textContent = save.sp.toLocaleString();
     const lv = evoLevel(h), nx = EVO_COST[lv + 1];
-    ui.plateEvo.textContent = `진화 ${'★'.repeat(lv)}${'☆'.repeat(EVO_MAX - lv)}`;
-    ui.plateEvo.classList.toggle('awake', lv >= EVO_MAX);
+    ui.plateEvo.textContent = `진화 ${lv}/${EVO_MAX} ${'★'.repeat(lv)}${'☆'.repeat(EVO_MAX - lv)}`;
+    ui.plateEvo.classList.toggle('awake', lv >= AWAKEN_LV && lv < EVO_MAX);
+    ui.plateEvo.classList.toggle('transcend', lv >= EVO_MAX);
     ui.evoButton.classList.toggle('can-evolve', !!nx && save.coins >= nx.coin && save.sp >= nx.sp);
     for (const x of ui.modeTabs.querySelectorAll('button')) {
       const md = MODES.find((m) => m.id === x.dataset.mode);
@@ -3592,14 +3606,14 @@
       <div class="evo-head" style="--hc:${h.color};--rc:${r.color}">
         <span class="avatar">${h.name[0]}</span>
         <div><b>${h.name}</b> <span class="chip">${r.name}</span>
-          <div class="evo-stars">${'★'.repeat(lv)}<span>${'★'.repeat(EVO_MAX - lv)}</span></div>
+          <div class="evo-stars">${'★'.repeat(Math.min(lv, AWAKEN_LV))}<em>${'★'.repeat(Math.max(0, lv - AWAKEN_LV))}</em><span>${'★'.repeat(EVO_MAX - lv)}</span></div>
           <small>${lv}단계 · 체력·공격력 +${pct}%${lv < EVO_MAX ? ` → 다음 단계 +${pct + EVO_STAT * 100}%` : ' (최대)'}</small></div>
       </div>
       <ol class="evo-perks">${perks}</ol>
       ${nx ? `<button type="button" class="evo-go" data-act="evolve" ${can ? '' : 'disabled'}>
           ${lv + 1}단계로 진화 <span><span class="coin-icon"></span>${nx.coin} · SP ${nx.sp}</span></button>
         ${can ? '' : `<p class="panel-note">부족: ${save.coins < nx.coin ? `코인 ${nx.coin - save.coins}` : ''}${save.coins < nx.coin && save.sp < nx.sp ? ' · ' : ''}${save.sp < nx.sp ? `SP ${nx.sp - save.sp}` : ''} — 게임에서 이기면 코인과 SP를 받아요</p>`}`
-        : '<p class="evo-max">최대 진화 완료! 각성 상태예요</p>'}
+        : '<p class="evo-max">최대 진화 완료! 초월 상태예요</p>'}
       <p class="panel-note">보상 — 팀전·점령전 승리: 코인 40+ · SP 40+ (연승·처치 보너스), 무승부 SP 10, 패배 SP 8+ / 개인전: 코인 50·30·20 (1~3위) · SP 50·35·25·15·10·8 (1~6위) / 아레나: 깬 라운드마다 코인 6 · SP 6, 완전 클리어 시 코인 +40 · SP +50</p>
       <p class="panel-msg" id="panelMsg" aria-live="polite"></p>`;
   }
@@ -4198,6 +4212,84 @@
   addEventListener('resize', resize);
   addEventListener('orientationchange', () => setTimeout(resize, 150));
   if (window.visualViewport) visualViewport.addEventListener('resize', resize);
+
+  // 잠깐 뜨는 안내 문구
+  function toast(msg) {
+    let el = document.getElementById('netToast');
+    if (!el) { el = document.createElement('div'); el.id = 'netToast'; el.className = 'net-toast'; el.setAttribute('role', 'status'); document.body.appendChild(el); }
+    el.textContent = msg; el.classList.add('show');
+    clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('show'), 3200);
+  }
+  // ───── 휴대폰을 가로로 돌리면 전체화면 ─────
+  // 브라우저는 화면을 누르는 동작이 있어야 전체화면을 허락함: 돌리는 순간 시도하고, 막히면 다음 터치 때 전환
+  const FS = {
+    optOut: false, ours: false,
+    supported: () => !!(document.fullscreenEnabled || document.webkitFullscreenEnabled),
+    phone: () => isTouch || (window.matchMedia && matchMedia('(pointer: coarse)').matches),
+    landscape: () => window.matchMedia ? matchMedia('(orientation: landscape)').matches : innerWidth > innerHeight,
+    active: () => !!(document.fullscreenElement || document.webkitFullscreenElement),
+    want() { return this.phone() && this.supported() && this.landscape() && !this.active() && !this.optOut; },
+    enter() {
+      if (!this.want()) return;
+      const el = document.documentElement, f = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (!f) return;
+      this.ours = true;
+      try {
+        const r = f.call(el, { navigationUI: 'hide' });
+        if (r && r.then) r.then(() => { try { screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}); } catch (_) { /* 잠금 미지원 */ } }, () => { this.ours = false; });
+      } catch (_) { this.ours = false; }
+    },
+    exit() {
+      if (!this.active()) return;
+      const f = document.exitFullscreen || document.webkitExitFullscreen;
+      try { const r = f && f.call(document); if (r && r.catch) r.catch(() => {}); } catch (_) { /* 무시 */ }
+    },
+  };
+  if (window.matchMedia) {
+    const mq = matchMedia('(orientation: landscape)');
+    const onTurn = () => {
+      if (mq.matches) { FS.enter(); setTimeout(() => { if (FS.want()) toast('화면을 한 번 누르면 전체화면이 돼요'); }, 400); }
+      else { FS.optOut = false; if (FS.ours) FS.exit(); }
+    };
+    if (mq.addEventListener) mq.addEventListener('change', onTurn); else if (mq.addListener) mq.addListener(onTurn);
+  }
+  // 직접 전체화면을 끄면(뒤로 가기 등) 가로인 동안에는 다시 켜지 않음
+  for (const evn of ['fullscreenchange', 'webkitfullscreenchange']) {
+    document.addEventListener(evn, () => {
+      if (!FS.active()) { if (FS.ours && FS.landscape()) FS.optOut = true; FS.ours = false; }
+      setTimeout(resize, 120);
+    });
+  }
+  for (const evn of ['touchend', 'pointerup']) document.addEventListener(evn, () => FS.enter(), { capture: true, passive: true });
+
+  // ───── 앱으로 설치 (홈 화면 아이콘 · 오프라인) ─────
+  const App = {
+    prompt: null,
+    standalone: () => (window.matchMedia && (matchMedia('(display-mode: fullscreen)').matches || matchMedia('(display-mode: standalone)').matches)) || navigator.standalone === true,
+    ios: () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1),
+    // claude.ai 아티팩트 화면(다른 페이지 안)에서는 설치를 안 보여 줌
+    hosted: () => { try { return window.top !== window.self || !/^https?:$/.test(location.protocol); } catch (_) { return true; } },
+    refresh() {
+      const b = document.getElementById('installButton');
+      if (!b) return;
+      b.hidden = this.standalone() || this.hosted() || !(this.prompt || this.ios());
+    },
+  };
+  if (!App.hosted() && 'serviceWorker' in navigator) {
+    addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+  }
+  addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); App.prompt = ev; App.refresh(); });
+  addEventListener('appinstalled', () => { App.prompt = null; App.refresh(); toast('앱이 설치됐어요! 홈 화면의 아이콘으로 켜 보세요'); });
+  $('installButton').addEventListener('click', async () => {
+    if (App.prompt) {
+      const pr = App.prompt; App.prompt = null;
+      try { pr.prompt(); await pr.userChoice; } catch (_) { /* 취소 */ }
+      App.refresh();
+    } else if (App.ios()) {
+      toast('사파리 아래쪽 공유 버튼(□↑) → "홈 화면에 추가"를 누르세요');
+    }
+  });
+  App.refresh();
 
   function updateCamera(dt) {
     cam.zoom = clamp(Math.sqrt(view.w * view.h) / 900, 0.6, 1.15);
@@ -5310,6 +5402,7 @@
         for (const l of [legL, legR]) { put(l, G.leg, limbMat, 0, -6.5, 0); put(l, G.boot, bootMat, 5, -13, 0); }
         Object.assign(limbs, { pivot, armL, armR, legL, legR, inner });
         // 진화 장비: 2단계 어깨 갑옷 · 3단계 떠다니는 에너지 구슬 · 4단계 망토 · 5단계 황금 왕관 고리
+        // 6단계 구슬 셋 · 7단계 빛의 날개 · 8단계 날개 테두리 · 9단계 두 겹 왕관 · 10단계 무지개 초월
         const lv = e.evo || 1;
         if (lv >= 2 && !e.isClone) {
           const ec = e.evoSkill ? EVO_SKILLS[e.evoSkill].color : e.hero.color;
@@ -5322,9 +5415,10 @@
           if (lv >= 3) {
             const wm = new T.MeshBasicMaterial({ color: ec, transparent: true, opacity: 0.9 }); mats.push(wm);
             const core = new T.MeshBasicMaterial({ color: '#ffffff', transparent: true }); mats.push(core);
-            const wisps = [0, 1].map(() => { const w = put(inner, G.wisp, wm, 0, 0, 0); w.userData.noOutline = true; const c = put(w, G.wispCore, core, 0, 0, 0); c.userData.noOutline = true; return w; });
+            const nw = lv >= 6 ? 3 : 2;
+            const wisps = Array.from({ length: nw }, () => { const w = put(inner, G.wisp, wm, 0, 0, 0); w.userData.noOutline = true; const c = put(w, G.wispCore, core, 0, 0, 0); c.userData.noOutline = true; return w; });
             anims.push((t) => wisps.forEach((w, i) => {
-              const a = t * 2.4 + i * Math.PI;
+              const a = t * 2.4 + i * (Math.PI * 2 / nw);
               w.position.set(Math.cos(a) * 30, 80 + Math.sin(t * 3 + i) * 6, Math.sin(a) * 30);
               w.scale.setScalar(1 + Math.sin(t * 8 + i * 2) * 0.2);
             }));
@@ -5349,6 +5443,35 @@
               sp.position.set(Math.cos(a) * 13, 5, Math.sin(a) * 13); halo.add(sp);
             }
             anims.push((t) => { halo.rotation.y = t * 1.2; halo.position.y = 102 + Math.sin(t * 2.5) * 3; });
+            if (lv >= 9) {
+              const ring2 = new T.Mesh(G.crown, gold); ring2.rotation.x = Math.PI / 2; ring2.scale.setScalar(1.35); ring2.position.y = -4; halo.add(ring2);
+              anims.push((t) => { ring2.rotation.z = -t * 2; });
+            }
+            if (lv >= 10) {
+              // 초월: 왕관 색이 무지개로 돌고, 발밑에 무지개 고리
+              const rb = new T.MeshBasicMaterial({ color: '#ff0000', transparent: true, opacity: 0.85 }); mats.push(rb);
+              G.rainbowRing = G.rainbowRing || new T.TorusGeometry(36, 2.6, 6, 48);
+              const ring = new T.Mesh(G.rainbowRing, rb); ring.rotation.x = Math.PI / 2; ring.position.y = 3; ring.userData.noOutline = true; rig.add(ring);
+              const hsl = new T.Color();
+              anims.push((t) => {
+                hsl.setHSL((t * 0.25) % 1, 0.9, 0.6); rb.color.copy(hsl);
+                gold.color.setHSL((t * 0.25 + 0.5) % 1, 0.85, 0.62);
+                ring.scale.setScalar(1 + Math.sin(t * 4) * 0.06); ring.rotation.z = t;
+              });
+            }
+          }
+          if (lv >= 7) {
+            // 빛의 날개
+            G.wing = G.wing || new T.PlaneGeometry(30, 46);
+            const wingMat = new T.MeshBasicMaterial({ color: ec, transparent: true, opacity: 0.55, side: T.DoubleSide }); mats.push(wingMat);
+            const edgeMat = new T.MeshBasicMaterial({ color: lv >= 8 ? '#fef3c7' : '#ffffff', transparent: true, opacity: 0.9, side: T.DoubleSide }); mats.push(edgeMat);
+            const wings = [-1, 1].map((sd) => {
+              const hold = new T.Group(); hold.position.set(-14, 62, 6 * sd); inner.add(hold);
+              const w = new T.Mesh(G.wing, wingMat); w.position.set(-6, 10, 16 * sd); w.rotation.set(0, sd * 0.5, sd * 0.35); w.userData.noOutline = true; hold.add(w);
+              if (lv >= 8) { const ed = new T.Mesh(G.wing, edgeMat); ed.scale.set(1.08, 0.12, 1); ed.position.set(-6, 32, 16 * sd); ed.rotation.copy(w.rotation); ed.userData.noOutline = true; hold.add(ed); }
+              return { hold, sd };
+            });
+            anims.push((t) => wings.forEach(({ hold, sd }) => { hold.rotation.x = sd * (0.15 + Math.sin(t * 5) * 0.18); }));
           }
         }
         // 높은 등급: 주위를 도는 보석 + (전설) 발밑 빛
@@ -6321,5 +6444,5 @@
   Net.schedule(2000);
 
   // 디버그/테스트용 훅
-  window.__arena = { get state() { return state; }, get round() { return round; }, get player() { return player; }, get entities() { return entities; }, startGame: (i = 0) => startGame(HEROES[i]), setMode: (m) => { mode = m; }, setMap: (m) => { mapId = m; }, showHero: (i) => setShowcase(HEROES[i]), attack: (e, a, d) => tryAttack(e, a, d), clearWalls: () => { walls = []; }, superAt: (e, a, d) => trySuper(e, a, d), get fields() { return fields; }, get bushes() { return bushes; }, get zonePts() { return zonePts; }, get fighters() { return fighters; }, MAPS, buildLayout, get save() { return save; }, showLobby, tryTech: (e, a) => tryTech(e, a), tryEvo: (e, a) => tryEvo(e, a), tryAwaken: (e, a) => tryAwaken(e, a), buySkin: (i, id) => buySkin(HEROES[i], id), skinThumb: (i, id) => (R3 && R3.skinThumb ? R3.skinThumb(HEROES[i], id) : null), _setRound: (r) => { round = r; startRound(); }, evolve: (i) => evolve(HEROES[i]), openPanel, renderLobby, _kill: (e) => kill(e, null), get teamKills() { return teamKills; }, HEROES, Net, get now() { return now; }, get effects() { return effects; }, get projectiles() { return projectiles; } };
+  window.__arena = { FS, App, get state() { return state; }, get round() { return round; }, get player() { return player; }, get entities() { return entities; }, startGame: (i = 0) => startGame(HEROES[i]), setMode: (m) => { mode = m; }, setMap: (m) => { mapId = m; }, showHero: (i) => setShowcase(HEROES[i]), attack: (e, a, d) => tryAttack(e, a, d), clearWalls: () => { walls = []; }, superAt: (e, a, d) => trySuper(e, a, d), get fields() { return fields; }, get bushes() { return bushes; }, get zonePts() { return zonePts; }, get fighters() { return fighters; }, MAPS, buildLayout, get save() { return save; }, showLobby, tryTech: (e, a) => tryTech(e, a), tryEvo: (e, a) => tryEvo(e, a), tryAwaken: (e, a) => tryAwaken(e, a), buySkin: (i, id) => buySkin(HEROES[i], id), skinThumb: (i, id) => (R3 && R3.skinThumb ? R3.skinThumb(HEROES[i], id) : null), _setRound: (r) => { round = r; startRound(); }, evolve: (i) => evolve(HEROES[i]), openPanel, renderLobby, _kill: (e) => kill(e, null), get teamKills() { return teamKills; }, HEROES, Net, get now() { return now; }, get effects() { return effects; }, get projectiles() { return projectiles; } };
 })();
