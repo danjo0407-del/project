@@ -3719,9 +3719,25 @@
       requestAnimationFrame(fill);
     }
   }
+  // 아이폰은 브라우저 안에서 전체화면을 막아 둠: 홈 화면에 추가해서 여는 방법 안내
+  function renderFullPanel() {
+    ui.panelBody.innerHTML = `
+      <p class="panel-note">아이폰은 인터넷 앱 안에서 전체화면을 켤 수 없어요. 게임을 <b>홈 화면에 추가</b>하면 주소창 없이 꽉 찬 화면으로 할 수 있어요.</p>
+      <ol class="full-steps">
+        ${Online.acc.uid ? `<li>지금 기록을 옮길 <b>이어하기 코드</b>를 먼저 복사하세요. 비밀번호 같은 거라 친구에게도 보여 주면 안 돼요.
+          <div class="save-actions"><button type="button" data-act="transfer">이어하기 코드 복사</button></div>
+          <p class="my-code" id="transferCode" hidden></p><p class="panel-msg" id="panelMsg" aria-live="polite"></p></li>` : ''}
+        <li><b>공유 버튼</b>(네모에서 화살표가 위로 나온 모양)을 누르세요. 안 보이면 <b>⋯</b> 버튼을 먼저 누르세요.</li>
+        <li><b>홈 화면에 추가</b>를 누르세요. ‘웹 앱으로 열기’가 보이면 켜 두세요.</li>
+        <li>홈 화면에 생긴 <b>초이스 아레나</b> 아이콘으로 게임을 여세요.</li>
+        ${Online.acc.uid ? '<li>첫 화면에서 <b>다른 기기에서 하던 기록이 있어요</b>를 누르고 코드를 붙여 넣으세요.</li>' : ''}
+        <li>휴대폰을 <b>가로로</b> 돌리세요. 안 돌아가면 제어 센터에서 <b>세로 방향 고정</b>(자물쇠)을 끄세요.</li>
+      </ol>`;
+  }
   function renderPanel() {
     if (panelKind === 'skin') { ui.panelTitle.textContent = '스킨'; renderSkinPanel(); return; }
     if (panelKind === 'evo') { ui.panelTitle.textContent = '캐릭터 진화'; renderEvoPanel(); return; }
+    if (panelKind === 'full') { ui.panelTitle.textContent = '가로 전체화면'; renderFullPanel(); return; }
     if (panelKind === 'map') {
       ui.panelTitle.textContent = '맵 고르기';
       ui.panelBody.innerHTML = `<p class="panel-note">모든 모드에서 고른 맵으로 싸워요. 지형은 양쪽이 공평하도록 대칭이에요.</p>
@@ -4355,7 +4371,7 @@
   // ───── 휴대폰 전체화면: 한 번 켜지면 계속 유지, 화면을 3번 연속 누르면 꺼짐 ─────
   // 브라우저는 화면을 누르는 동작이 있어야 전체화면을 허락함: 막히면 다음 터치 때 바로 다시 켬
   const FS = {
-    optOut: false, taps: [],
+    optOut: false, taps: [], forced: false, // forced: '가로 전체화면' 버튼을 누르면 세로로 들고 있어도 가로로 돌림
     supported: () => !!(document.fullscreenEnabled || document.webkitFullscreenEnabled),
     phone: () => isTouch || (window.matchMedia && matchMedia('(pointer: coarse)').matches),
     landscape: () => window.matchMedia ? matchMedia('(orientation: landscape)').matches : innerWidth > innerHeight,
@@ -4369,8 +4385,23 @@
       if (!f) return;
       try {
         const r = f.call(el, { navigationUI: 'hide' });
-        if (r && r.then) r.then(() => { try { if (this.landscape() && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch (_) { /* 잠금 미지원 */ } }, () => {});
+        if (r && r.then) r.then(() => this.lock(), () => {});
+        else setTimeout(() => this.lock(), 300);
       } catch (_) { /* 다음 터치 때 다시 */ }
+    },
+    lock() {
+      if (!this.active() || !(this.forced || this.landscape())) return;
+      const fail = () => { if (this.forced && !this.landscape()) toast('휴대폰을 가로로 돌려 주세요 · 안 돌아가면 자동 회전을 켜 주세요'); };
+      try { screen.orientation.lock('landscape').catch(fail); } catch (_) { fail(); }
+    },
+    // 로비의 '가로 전체화면' 버튼
+    press() {
+      if (!this.supported()) { openPanel('full'); return; }
+      this.forced = true; this.optOut = false; this.taps.length = 0;
+      if (this.active()) this.lock(); else this.enter();
+    },
+    refresh() {
+      $('fullButton').hidden = !this.phone() || App.standalone() || App.hosted() || (this.active() && this.landscape());
     },
     exit() {
       if (!this.active()) return;
@@ -4387,13 +4418,13 @@
       if (this.taps.length < 3) return false;
       this.taps.length = 0;
       if (this.optOut) { this.optOut = false; this.enter(); toast('전체화면을 다시 켰어요'); }
-      else { this.optOut = true; this.exit(); toast('전체화면을 껐어요 · 3번 연속 누르면 다시 켜져요'); }
+      else { this.optOut = true; this.forced = false; this.exit(); toast('전체화면을 껐어요 · 3번 연속 누르면 다시 켜져요'); }
       return true;
     },
   };
   if (window.matchMedia) {
     const mq = matchMedia('(orientation: landscape)');
-    const onTurn = () => { FS.enter(); setTimeout(() => { if (FS.want()) toast('화면을 한 번 누르면 전체화면이 돼요'); }, 400); };
+    const onTurn = () => { FS.enter(); FS.refresh(); setTimeout(() => { if (FS.want()) toast('화면을 한 번 누르면 전체화면이 돼요'); }, 400); };
     if (mq.addEventListener) mq.addEventListener('change', onTurn); else if (mq.addListener) mq.addListener(onTurn);
   }
   // 3번 누르기가 아닌 다른 이유(뒤로 가기, 알림 등)로 꺼지면 곧바로 다시 켬
@@ -4404,6 +4435,7 @@
         setTimeout(() => { if (FS.want()) toast('화면을 한 번 누르면 다시 전체화면이 돼요 · 끄려면 3번 연속 누르기'); }, 300);
       }
       setTimeout(resize, 120);
+      FS.refresh();
     });
   }
   document.addEventListener('pointerup', (ev) => { if (!FS.tap(ev)) FS.enter(); }, { capture: true, passive: true });
@@ -4430,7 +4462,8 @@
     refresh() {
       const b = document.getElementById('installButton');
       if (!b) return;
-      b.hidden = this.standalone() || this.hosted() || !(this.prompt || this.ios());
+      b.hidden = this.standalone() || this.hosted() || !(this.prompt || (this.ios() && FS.supported())); // 아이폰은 '가로 전체화면' 버튼이 설치 방법을 알려 줌
+      FS.refresh();
     },
   };
   if (!App.hosted() && 'serviceWorker' in navigator) {
@@ -4438,6 +4471,7 @@
   }
   addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); App.prompt = ev; App.refresh(); });
   addEventListener('appinstalled', () => { App.prompt = null; App.refresh(); toast('앱이 설치됐어요! 홈 화면의 아이콘으로 켜 보세요'); });
+  $('fullButton').addEventListener('click', () => FS.press());
   $('installButton').addEventListener('click', async () => {
     if (App.prompt) {
       const pr = App.prompt; App.prompt = null;

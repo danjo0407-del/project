@@ -759,3 +759,7 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 @media (pointer: coarse) {
   #nameOverlay, #partyOverlay { align-items: flex-start; }
 }
+
+/* 아이폰 전체화면 안내 */
+.full-steps { display: grid; gap: 10px; padding-left: 24px; line-height: 1.5; font-size: 15px; }
+.full-steps b { color: #fde68a; }
