@@ -62,7 +62,7 @@ function cleanSave(save) {
   need(Buffer.byteLength(data) <= MAX_SAVE, 413, 'bad_save');
   const nums = save.trophies && typeof save.trophies === 'object' ? Object.values(save.trophies) : [];
   const trophies = nums.reduce((a, b) => a + Math.min(99999, Math.max(0, Math.floor(Number(b)) || 0)), 0);
-  const hero = /^[a-z0-9_-]{1,24}$/i.test(save.hero) ? save.hero : 'luna';
+  const hero = typeof save.hero === 'string' && /^[a-z0-9_-]{1,24}$/i.test(save.hero) ? save.hero : 'luna';
   return { data, trophies, hero };
 }
 
