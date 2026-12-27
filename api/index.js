@@ -3,6 +3,7 @@
 //   u:<코드>  이름, 이어하기 열쇠의 해시, 친구에게 보이는 요약
 //   s:<코드>  저장 데이터와 버전(rev)
 //   f:<코드>  친구 목록      r:<코드>  받은 친구 요청
+//   w:<이름>  이 이름과 비밀번호로 들어갈 수 있는 계정 (한 이름에 하나)
 //   n:<이름>  그 이름을 쓰는 사람들의 코드 (이름으로 찾기용. 바뀐 이름이 남을 수 있어 찾을 때 다시 확인)
 // 대전 초대(inv)와 연결 정보(sig)는 u:<코드> 안의 우편함 칸에 잠깐 넣어 두고, 상대가 poll로 가져감
 const crypto = require('node:crypto');
@@ -106,7 +107,56 @@ async function friendList(uid) {
 
 const link = (a, b) => redis(['SREM', k('r', a), b], ['SREM', k('r', b), a], ['SADD', k('f', a), b], ['SADD', k('f', b), a]);
 
+// 이름 + 비밀번호로 들어가기: 계정 열쇠를 비밀번호로 잠가 두고(pw 칸), 비밀번호가 맞으면 풀어서 돌려줌
+const loginKey = (name) => k('w', name.toLowerCase());
+const cleanPassword = (v) => {
+  const pw = typeof v === 'string' ? v.normalize('NFC').trim() : '';
+  need(pw.length >= 4 && pw.length <= 20, 400, 'bad_password');
+  return pw;
+};
+const stretch = (pw, salt) => new Promise((ok, no) => crypto.scrypt(pw, salt, 32, (e, key) => (e ? no(e) : ok(key))));
+async function lock(key, pw) {
+  const salt = crypto.randomBytes(16), iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', await stretch(pw, salt), iv);
+  const data = Buffer.concat([c.update(key, 'utf8'), c.final()]);
+  return [salt, iv, c.getAuthTag(), data].map((b) => b.toString('base64')).join('.');
+}
+async function unlock(locked, pw) {
+  const [salt, iv, tag, data] = locked.split('.').map((s) => Buffer.from(s, 'base64'));
+  const d = crypto.createDecipheriv('aes-256-gcm', await stretch(pw, salt), iv, { authTagLength: 16 });
+  d.setAuthTag(tag);
+  try { return Buffer.concat([d.update(data), d.final()]).toString('utf8'); } catch (_) { return null; }
+}
+async function claimName(uid, name) {
+  const [, owner] = await redis(['SET', loginKey(name), uid, 'NX'], ['GET', loginKey(name)]);
+  need(owner === uid, 409, 'name_taken');
+}
+
 const OPS = {
+  // 이 이름으로 들어갈 수 있는 계정이 있는지
+  async lookup(body, ip) {
+    const name = cleanName(body.name);
+    await limit('look', sha(ip).slice(0, 16), 60, 3600);
+    const [n] = await redis(['EXISTS', loginKey(name)]);
+    return { login: n === 1 };
+  },
+  async login(body, ip) {
+    const name = cleanName(body.name), pw = cleanPassword(body.password), id = sha(name.toLowerCase()).slice(0, 16);
+    await limit('log', `${id}:${sha(ip).slice(0, 16)}`, 10, 3600);
+    await limit('log', id, 30, 3600);
+    const [uid] = await redis(['GET', loginKey(name)]);
+    const [locked] = uid ? (await redis(['HGET', k('u', uid), 'pw'])) : [null];
+    const key = locked && await unlock(locked, pw);
+    need(key, 401, 'wrong_password');
+    return { uid, key };
+  },
+  async setpw(body) {
+    const me = await auth(body), pw = cleanPassword(body.password);
+    await limit('setpw', me.uid, 20, 3600);
+    await claimName(me.uid, me.name);
+    await redis(['HSET', k('u', me.uid), 'pw', await lock(body.key, pw)]);
+    return { ok: true };
+  },
   async register(body, ip) {
     const name = cleanName(body.name), s = cleanSave(body.save);
     await limit('reg', sha(ip).slice(0, 16), 20, 3600);
@@ -120,12 +170,12 @@ const OPS = {
     return { uid, key, name, rev: 1 };
   },
   async load(body) {
-    const me = await auth(body);
+    const me = await auth(body, 'pw');
     const [[rev, data], requests] = await redis(
       ['HMGET', k('s', me.uid), 'rev', 'data'], ['SCARD', k('r', me.uid)], ['HSET', k('u', me.uid), 'seen', Date.now()],
       ['SADD', nameKey(me.name), me.uid],
     );
-    return { name: me.name, rev: Number(rev) || 0, save: data ? JSON.parse(data) : null, requests };
+    return { name: me.name, rev: Number(rev) || 0, save: data ? JSON.parse(data) : null, requests, pw: Boolean(me.rest[0]) };
   },
   async save(body) {
     const me = await auth(body), s = cleanSave(body.save);
@@ -136,7 +186,11 @@ const OPS = {
     return ok ? { rev, requests } : { conflict: true, rev, save: data ? JSON.parse(data) : null, requests };
   },
   async rename(body) {
-    const me = await auth(body), name = cleanName(body.name);
+    const me = await auth(body, 'pw'), name = cleanName(body.name);
+    if (me.rest[0] && loginKey(name) !== loginKey(me.name)) {
+      await claimName(me.uid, name);
+      await redis(['DEL', loginKey(me.name)]);
+    }
     await redis(['HSET', k('u', me.uid), 'name', name], ['SREM', nameKey(me.name), me.uid], ['SADD', nameKey(name), me.uid]);
     return { name };
   },
@@ -238,4 +292,14 @@ module.exports = async (req, res) => {
     console.error(e);
     send(500, { error: 'server' });
   }
+};
+
+// 중계 서버(api/ws)에서 씀: 본인이 맞고 서로 친구인지 한 번에 확인
+module.exports.checkPair = async (body) => {
+  const uid = cleanCode(body.uid), peer = cleanCode(body.peer);
+  need(uid !== peer, 400, 'bad_code');
+  const [[hash], friend] = await redis(['HMGET', k('u', uid), 'hash'], ['SISMEMBER', k('f', uid), peer]);
+  need(hash && crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(sha(String(body.key || '')))), 401, 'unauthorized');
+  need(friend, 403, 'not_friend');
+  return [uid, peer];
 };

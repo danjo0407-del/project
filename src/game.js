@@ -422,11 +422,14 @@
     bad_name: '이름은 한글·영어·숫자 2~10글자로 정해 주세요.', bad_code: '코드가 올바르지 않아요. 다시 확인해 주세요.',
     unauthorized: '코드가 맞지 않아요. 다시 확인해 주세요.', self: '내 코드예요! 친구의 코드를 넣어 주세요.',
     no_player: '그 코드를 쓰는 친구를 찾지 못했어요.', already: '이미 친구예요.', full: '친구나 요청이 가득 찼어요.',
+    name_taken: '다른 사람이 비밀번호를 걸어 둔 이름이에요. 다른 이름을 써 주세요.', bad_password: '비밀번호는 4~20글자로 정해 주세요.',
+    no_login: '이 이름은 비밀번호가 없거나 없는 이름이에요. 이어하기 코드를 넣어 주세요.', wrong_password: '비밀번호가 맞지 않아요. 다시 해 보세요.',
     no_request: '이미 사라진 요청이에요.', too_many: '너무 많이 시도했어요. 잠시 뒤에 다시 해 주세요.',
   };
   const Online = {
     // uid: 친구 코드, key: 이 계정의 비밀 열쇠, rev: 마지막으로 맞춘 서버 저장 버전, dirty: 아직 안 올린 변경 있음
     acc: { name: '', uid: '', key: '', rev: 0, dirty: false },
+    hasPw: null, // 이 계정에 비밀번호가 있는지 (null: 아직 모름)
     state: 'none', requests: 0, busy: false, again: false, edits: 0, timer: null,
     enabled: !(window.claude && typeof window.claude.use === 'function'),
     loadLocal() {
@@ -478,6 +481,7 @@
         if (!acc.uid) {
           const r = await this.api('register', { name: acc.name, save });
           Object.assign(acc, { uid: r.uid, key: r.key, rev: r.rev, dirty: this.edits !== edits });
+          this.hasPw = false;
         } else if (acc.dirty || !pull) {
           const r = await this.api('save', { rev: acc.rev, save }, keepalive);
           this.requests = r.requests;
@@ -486,7 +490,7 @@
           // 게임 중에는 기록을 바꿔치기하지 않고 로비로 돌아올 때 다시 맞춤
         } else {
           const r = await this.api('load');
-          this.requests = r.requests; acc.name = r.name;
+          this.requests = r.requests; acc.name = r.name; this.hasPw = r.pw;
           if (r.save && r.rev !== acc.rev && state === 'menu') {
             if (this.edits === edits) this.adopt(r.save, r.rev); else this.resolve(r.save, r.rev);
           }
@@ -497,6 +501,7 @@
       this.busy = false;
       updateSaveStatus(); renderProfile();
       if (this.again || (acc.dirty && this.edits !== edits)) this.timer = setTimeout(() => this.sync(), 300);
+      suggestPassword();
     },
     async waitIdle() { while (this.busy) await new Promise((r) => setTimeout(r, 100)); },
     async rename(name) {
@@ -509,12 +514,23 @@
     async restore(code) {
       const c = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (c.length !== 28) throw new Error('bad_code');
-      const uid = c.slice(0, 8), key = c.slice(8);
+      await this.enter(c.slice(0, 8), c.slice(8));
+    },
+    async login(name, password) {
+      const r = await this.api('login', { name, password });
+      await this.enter(r.uid, r.key);
+    },
+    async setPassword(password) {
+      if (password.length < 4 || password.length > 20) throw new Error('bad_password');
+      await this.api('setpw', { password });
+      this.hasPw = true;
+    },
+    async enter(uid, key) {
       await this.waitIdle();
       const r = await this.api('load', { uid, key });
       clearTimeout(this.timer);
       this.acc = { name: r.name, uid, key, rev: r.rev, dirty: false };
-      this.requests = r.requests; this.state = 'ok';
+      this.requests = r.requests; this.state = 'ok'; this.hasPw = r.pw;
       this.adopt(r.save, r.rev);
       renderProfile();
     },
@@ -2946,8 +2962,9 @@
   // ───────────────────────── 친구 대전 (WebRTC) ─────────────────────────
   // 초대한 쪽(host)이 경기를 계산하고, 초대받은 쪽(guest)은 조작을 보내고 받은 상태를 그림.
   // 초대를 수락하면 '파티'가 되어 서로의 로비에 나란히 서고, 초대한 쪽이 시작하면 같이 경기에 들어감.
-  // 서버는 초대와 연결 정보 교환만 맡고, 경기 데이터는 두 기기 사이를 바로 오감.
-  const NET_VERSION = 2;
+  // 서버는 초대와 연결 정보 교환을 맡고, 경기 데이터는 두 기기 사이를 바로 오감.
+  // 와이파이가 달라 바로 이을 수 없으면 중계 서버(/ws)를 거쳐 오감 (Relay).
+  const NET_VERSION = 3;
   const DUEL_TARGET = 5, DUEL_TIME = 120;
   const NET_KINDS = {
     duel: { name: '1대1 결투', sub: `결투장에서 둘이서만! 먼저 ${DUEL_TARGET}킬`, friendTeam: 1, map: 'duel' },
@@ -2968,7 +2985,80 @@
     return Math.round((NET_TIMERS.has(key) ? Math.max(0, v) : v) * 100) / 100;
   };
 
+  // 중계 서버를 거치는 연결. RTCDataChannel처럼 쓰지만, 끊겨도 스스로 다시 잇고 못 받은 메시지를 다시 보냄
+  const RELAY_AFTER = 4000; // 바로 잇기를 이만큼 기다려 보고 중계도 시작
+  class Relay {
+    constructor(join) {
+      this.join = JSON.stringify(join);
+      this.readyState = 'connecting'; this.synced = false; this.tries = 0; this.heard = this.since = 0;
+      this.n = this.got = 0; this.out = []; // 보낸 번호, 받은 번호, 상대가 받았다고 확인하지 않은 메시지
+      this.connect();
+    }
+    get bufferedAmount() { return this.synced ? this.ws.bufferedAmount : Infinity; }
+    connect() {
+      clearTimeout(this.timer);
+      if (this.readyState === 'closed') return;
+      const old = this.ws, ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
+      this.synced = false;
+      if (old) old.close();
+      this.retry(9000);
+      ws.onopen = () => { if (this.ws === ws) ws.send(this.join); };
+      ws.onmessage = (ev) => { if (this.ws === ws) this.frame(String(ev.data)); };
+      ws.onclose = (ev) => {
+        if (this.ws !== ws) return;
+        this.synced = false;
+        if (ev.code === 4000) this.end(); else this.retry(400);
+      };
+    }
+    // 짝이 없으면(상대가 아직 안 왔거나 서로 다른 서버에 붙었으면) 조금씩 간격을 늘리며 다시 연결
+    retry(ms) {
+      clearTimeout(this.timer);
+      this.timer = setTimeout(() => this.connect(), Math.min(15000, ms * 1.5 ** this.tries) + Math.random() * 1200);
+    }
+    frame(f) {
+      this.heard = Date.now();
+      if (f[0] === '{') {
+        const { t } = JSON.parse(f);
+        if (t === 'pair') { this.synced = false; this.retry(4000); this.ws.send('h' + this.got); }
+        else { this.synced = false; this.tries++; this.retry(1800); }
+      } else if (f[0] === 'h') {
+        clearTimeout(this.timer);
+        this.acked(Number(f.slice(1)));
+        this.synced = true; this.tries = 0; this.since = Date.now();
+        for (const [n, text] of this.out) this.post(n, text);
+        if (this.readyState === 'connecting') { this.readyState = 'open'; if (this.onopen) this.onopen(); }
+      } else if (f[0] === 'd') {
+        const i = f.indexOf('|'), [n, ack] = f.slice(1, i).split(',').map(Number);
+        this.acked(ack);
+        if (n !== this.got + 1) return; // 다시 보내면서 겹친 것
+        this.got = n;
+        if (this.onmessage) this.onmessage({ data: f.slice(i + 1) });
+      } else if (f[0] === 'x') this.end();
+    }
+    acked(n) { while (this.out.length && this.out[0][0] <= n) this.out.shift(); }
+    post(n, text) { this.ws.send(`d${n},${this.got}|${text}`); }
+    send(text) {
+      this.out.push([++this.n, text]);
+      if (this.out.length > 5000) { this.end(); return; }
+      if (this.synced && this.ws.readyState === 1) this.post(this.n, text);
+    }
+    // 매 프레임: 조용히 죽은 연결을 찾고, 서버 제한 시간(5분)이 경기 중에 오지 않게 로비에서 미리 새로 연결
+    watch(calm) {
+      if (!this.synced) return;
+      const t = Date.now();
+      if (t - this.heard > 5000) { this.tries++; this.connect(); } else if (calm && t - this.since > 90000) this.connect();
+    }
+    end() {
+      if (this.readyState === 'closed') return;
+      this.readyState = 'closed'; this.synced = false;
+      clearTimeout(this.timer); this.ws.close();
+      if (this.onclose) this.onclose();
+    }
+    close() { if (this.ws.readyState === 1 && this.synced) this.ws.send('x'); this.onclose = null; this.end(); }
+  }
+
   const Net = {
+    relay: null, relayTimer: null,
     role: null, kind: 'duel', peer: null, pc: null, dc: null, ready: false, silence: 0, again: [false, false],
     invite: null, handled: new Set(), pollTimer: null, waitTimer: null, polling: false, fast: false, seenAt: 0, activeAt: Date.now(), errors: 0,
     get guest() { return this.role === 'guest' && this.ready; },
@@ -2992,7 +3082,6 @@
     async sendInvite(peer) {
       if (this.ready) { this.dialog('친구와 같이 하기', '이미 친구와 함께 있어요. 다른 친구를 부르려면 먼저 헤어져 주세요.', [['확인', () => this.closeDialog()]]); return; }
       if (this.role) return;
-      if (!window.RTCPeerConnection) { this.fail('이 브라우저에서는 친구 대전을 할 수 없어요.'); return; }
       this.role = 'host'; this.peer = peer; this.invite = null;
       this.dialog('친구와 같이 하기', `${peer.name}님에게 초대를 보내는 중…`, [['취소', () => this.cancel(), true]]);
       try {
@@ -3013,7 +3102,7 @@
       clearTimeout(this.waitTimer);
       this.waitTimer = setTimeout(() => { if (!this.ready) { if (this.role === 'host' && this.invite) this.signal('cancel').catch(() => {}); this.fail(text); } }, ms);
     },
-    NO_ROUTE: '두 기기를 연결하지 못했어요. 같은 와이파이에 연결한 뒤 다시 해 보세요.',
+    NO_ROUTE: '두 기기를 연결하지 못했어요. 인터넷 연결을 확인하고 다시 불러 보세요.',
 
     // ───── 우편함 확인 ─────
     setFast(on) { this.fast = on; this.schedule(on ? 300 : 0); },
@@ -3067,32 +3156,42 @@
         if (sig.type === 'decline') this.fail(`${this.peer.name}님이 지금은 할 수 없대요.`);
         else if (sig.type === 'accept' && this.role === 'host' && !this.pc) {
           $('netText').textContent = '친구와 연결하는 중…';
-          this.expire(30000, this.NO_ROUTE);
-          const pc = this.openPeer();
-          pc.ondatachannel = (ev) => this.useChannel(ev.channel);
-          await pc.setRemoteDescription({ type: 'offer', sdp: sig.sdp });
-          await pc.setLocalDescription(await pc.createAnswer());
-          await this.gathered(pc);
-          if (this.pc === pc) { await this.signal('answer', pc.localDescription.sdp); this.fast = false; }
-        } else if (sig.type === 'answer' && this.role === 'guest' && this.pc) {
-          await this.pc.setRemoteDescription({ type: 'answer', sdp: sig.sdp });
-          this.fast = false;
+          this.expire(40000, this.NO_ROUTE);
+          const id = this.invite;
+          let sdp = '';
+          try {
+            const pc = this.openPeer();
+            pc.ondatachannel = (ev) => this.useChannel(ev.channel);
+            await pc.setRemoteDescription({ type: 'offer', sdp: sig.sdp });
+            await pc.setLocalDescription(await pc.createAnswer());
+            await this.gathered(pc);
+            sdp = pc.localDescription.sdp;
+          } catch (_) { /* 바로 잇기를 못 하는 기기: 중계로 */ }
+          if (this.invite !== id) return;
+          await this.signal('answer', sdp);
+          this.fast = false; this.relaySoon(sdp ? RELAY_AFTER : 0);
+        } else if (sig.type === 'answer' && this.role === 'guest') {
+          this.fast = false; this.relaySoon(sig.sdp ? RELAY_AFTER : 0);
+          if (sig.sdp && this.pc) await this.pc.setRemoteDescription({ type: 'answer', sdp: sig.sdp }).catch(() => this.relaySoon(0));
         }
       } catch (_) { this.fail(this.NO_ROUTE); }
     },
     async accept(inv, peer) {
       this.incoming = null;
-      if (!window.RTCPeerConnection) { this.fail('이 브라우저에서는 친구 대전을 할 수 없어요.'); return; }
       this.role = 'guest'; this.peer = peer; this.invite = inv.id;
       this.dialog('친구와 같이 하기', `${peer.name}님과 연결하는 중…`, [['취소', () => this.cancel(), true]]);
-      this.expire(35000, this.NO_ROUTE);
+      this.expire(45000, this.NO_ROUTE);
       try {
-        const pc = this.openPeer();
-        this.useChannel(pc.createDataChannel('game'));
-        await pc.setLocalDescription(await pc.createOffer());
-        await this.gathered(pc);
-        if (this.pc !== pc) return;
-        await this.signal('accept', pc.localDescription.sdp);
+        let sdp = '';
+        try {
+          const pc = this.openPeer();
+          this.useChannel(pc.createDataChannel('game'));
+          await pc.setLocalDescription(await pc.createOffer());
+          await this.gathered(pc);
+          sdp = pc.localDescription.sdp;
+        } catch (_) { /* 바로 잇기를 못 하는 기기: 중계로 */ }
+        if (this.invite !== inv.id) return;
+        await this.signal('accept', sdp);
         this.setFast(true);
       } catch (e) { if (this.role) this.fail(API_ERRORS[e.message] || this.NO_ROUTE); }
     },
@@ -3102,7 +3201,7 @@
       const pc = this.pc = new RTCPeerConnection({ iceServers: ICE });
       pc.onconnectionstatechange = () => {
         if (this.pc !== pc || !['failed', 'closed'].includes(pc.connectionState)) return;
-        if (this.ready) this.lost('친구와 연결이 끊겼어요.'); else this.fail(this.NO_ROUTE);
+        if (this.ready) this.lost('친구와 연결이 끊겼어요.'); else if (this.relayTimer) this.relaySoon(0);
       };
       return pc;
     },
@@ -3113,13 +3212,29 @@
         pc.addEventListener('icegatheringstatechange', () => { if (pc.iceGatheringState === 'complete') { clearTimeout(t); done(); } });
       });
     },
-    useChannel(dc) {
+    // 바로 잇기가 안 되면 중계 서버로도 연결을 시도함
+    relaySoon(ms) {
+      clearTimeout(this.relayTimer);
+      if (this.relay || this.dc || !this.role) return;
+      this.relayTimer = setTimeout(() => {
+        this.relayTimer = null;
+        if (this.relay || this.dc || !this.role) return;
+        $('netText').textContent = '서버를 거쳐 친구와 연결하는 중…';
+        this.useChannel(this.relay = new Relay({ uid: Online.acc.uid, key: Online.acc.key, id: this.invite, peer: this.peer.code }));
+      }, ms);
+    },
+    // 바로 잇기와 중계가 둘 다 열릴 수 있으므로 초대한 쪽이 먼저 열린 길을 고르고, 상대는 말이 들어온 길을 따라감
+    choose(dc) {
       this.dc = dc;
-      dc.onopen = () => {
-        if (this.dc !== dc) return;
-        this.shared = ''; this.shareMe();
-      };
+      clearTimeout(this.relayTimer); this.relayTimer = null;
+      if (dc === this.relay) { const pc = this.pc; this.pc = null; if (pc) pc.close(); }
+      else if (this.relay) { this.relay.close(); this.relay = null; }
+      this.shared = ''; this.shareMe();
+    },
+    useChannel(dc) {
+      dc.onopen = () => { if (!this.dc && this.role === 'host' && (dc === this.relay || this.pc)) this.choose(dc); };
       dc.onmessage = (ev) => {
+        if (!this.dc && this.role === 'guest' && (dc === this.relay || this.pc)) this.choose(dc);
         if (this.dc !== dc) return;
         let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
         this.silence = 0;
@@ -3141,13 +3256,13 @@
     },
     send(m) { if (this.dc && this.dc.readyState === 'open') this.dc.send(JSON.stringify(m)); },
     reset() {
-      clearTimeout(this.waitTimer);
-      const { pc, dc } = this;
-      this.role = this.peer = this.pc = this.dc = this.invite = this.remote = null;
+      clearTimeout(this.waitTimer); clearTimeout(this.relayTimer);
+      const { pc, dc, relay } = this;
+      this.role = this.peer = this.pc = this.dc = this.invite = this.remote = this.relay = this.relayTimer = null;
       this.ready = this.fast = false; this.again = [false, false]; this.leaveAt = 0;
       $('againButton').hidden = true;
       // 마지막 메시지가 나갈 시간을 준 뒤 닫음
-      if (pc) setTimeout(() => { if (dc) dc.close(); pc.close(); }, 300);
+      setTimeout(() => { if (dc) dc.close(); if (pc) pc.close(); if (relay) relay.close(); }, 300);
       if (state === 'menu') { setShowcase(currentHero()); renderLobby(); }
     },
     leave() { if (this.role) { this.send({ t: 'bye' }); this.reset(); } this.closeDialog(); },
@@ -3459,6 +3574,11 @@
     tick(dt) {
       if (!this.ready) return;
       this.silence += dt;
+      if (this.relay) {
+        this.relay.watch(state !== 'playing');
+        // 게임을 켜 둔 채 자리를 비우면 중계 서버를 계속 쓰지 않게 헤어짐
+        if (state !== 'playing' && Date.now() - this.activeAt > 600000) { this.send({ t: 'bye' }); this.lost('오래 쉬어서 친구와 연결을 끊었어요.'); return; }
+      }
       if (state === 'playing') {
         if (this.silence > 2) banner = { text: '연결 대기 중', sub: '친구의 신호를 기다리고 있어요', t: 0.3 };
         if (this.role === 'host') {
@@ -3553,6 +3673,7 @@
     document.body.classList.add('in-lobby');
     ui.hero.textContent = '-';
     Music.play('menu');
+    setTimeout(suggestPassword, 600);
     generateMap(Date.now() & 0xffff);
     setShowcase(currentHero());
     renderLobby();
@@ -3799,7 +3920,9 @@
       <ul class="hero-trophies">${heroes}</ul>
       <h2>저장</h2>
       <p class="panel-note" id="panelSave"></p>
-      ${Online.acc.uid ? `<p class="panel-note">다른 기기에서 이어서 하려면 그 기기의 첫 화면에서 이어하기 코드를 넣으세요. 이 코드를 아는 사람은 내 계정을 쓸 수 있으니 친구에게도 알려주지 마세요.</p>
+      ${Online.acc.uid ? `<p class="panel-note">비밀번호를 정해 두면 다른 기기에서 내 이름과 비밀번호만 넣어도 이 계정으로 들어와요.</p>
+      <div class="save-actions"><button type="button" data-act="password">${Online.hasPw ? '비밀번호 바꾸기' : '비밀번호 정하기'}</button></div>
+      <p class="panel-note">비밀번호를 잊었을 때는 이어하기 코드로 들어올 수 있어요. 이 코드를 아는 사람은 내 계정을 쓸 수 있으니 친구에게도 알려주지 마세요.</p>
       <div class="save-actions"><button type="button" data-act="transfer">이어하기 코드 보기</button><button type="button" data-act="restore">다른 계정 이어하기</button></div>
       <p class="my-code" id="transferCode" hidden></p>` : ''}
       <p class="panel-note">기록은 게임이 끝날 때마다 자동 저장돼요. 다른 곳으로 옮기거나 보관하려면 백업 코드를 쓰세요.</p>
@@ -3850,7 +3973,8 @@
       copyText(el.textContent).then((ok) => msg(ok ? '이어하기 코드를 복사했어요. 나만 아는 곳에 보관하세요.' : '위 코드를 적어 두세요.'));
       return;
     }
-    if (act === 'restore') { closePanel(); openNameDialog(true); return; }
+    if (act === 'restore') { closePanel(); openNameDialog('restore'); return; }
+    if (act === 'password') { closePanel(); openNameDialog('setpw'); return; }
     if (b.dataset.friend || act === 'copycode' || act === 'rename' || act === 'friendadd') { friendAction(b, msg); return; }
     if (act === 'evolve') {
       const h = heroById(evoView);
@@ -3899,45 +4023,73 @@
   // ───── 이름 정하기 / 친구 ─────
   const copyText = (t) => (navigator.clipboard ? navigator.clipboard.writeText(t).then(() => true, () => false) : Promise.resolve(false));
   const nameUi = { overlay: $('nameOverlay'), form: $('nameForm'), input: $('nameInput'), msg: $('nameMsg'), go: $('nameGo'), swap: $('nameSwap'), title: $('nameTitle'), note: $('nameNote'), cancel: $('nameCancel') };
-  let restoring = false, restoreConfirm = '';
-  function openNameDialog(restore) {
-    restoring = restore; restoreConfirm = '';
-    nameUi.title.textContent = restore ? '이어하기' : '이름을 정해 주세요';
-    nameUi.note.textContent = restore ? '다른 기기의 [기록 · 저장]에서 본 이어하기 코드를 넣어 주세요.' : '친구에게 보이는 이름이에요. 한글·영어·숫자 2~10글자로 정하고, 진짜 이름은 쓰지 마세요.';
-    nameUi.input.value = '';
-    nameUi.input.maxLength = restore ? 40 : 10;
-    nameUi.input.placeholder = restore ? '이어하기 코드' : '게임에서 쓸 이름';
-    nameUi.input.setAttribute('aria-label', nameUi.input.placeholder);
-    nameUi.go.textContent = restore ? '이어하기' : '시작하기';
-    nameUi.swap.textContent = restore ? '새로 시작할래요' : '다른 기기에서 하던 기록이 있어요';
-    nameUi.swap.hidden = !Online.enabled || !!Online.acc.name;
+  // new: 이름 정하기, login: 그 이름의 비밀번호 넣기, restore: 이름이나 코드로 다른 계정 불러오기, setpw: 내 비밀번호 정하기
+  const NAME_DIALOGS = {
+    new: { title: '이름을 정해 주세요', note: '하던 계정이 있으면 그 이름을 넣으세요. 처음이면 한글·영어·숫자 2~10글자로 정하고, 진짜 이름은 쓰지 마세요.', hint: '게임에서 쓸 이름', max: 10, go: '시작하기', swap: '이어하기 코드가 있어요', to: 'restore' },
+    login: { title: '비밀번호를 넣어 주세요', hint: '비밀번호', max: 20, go: '이어하기', swap: '내 계정이 아니에요. 새로 시작할래요' },
+    restore: { title: '이어하기', note: '계정 이름을 넣어 주세요. 비밀번호가 없으면 다른 기기의 [기록 · 저장]에서 본 이어하기 코드를 넣으세요.', hint: '이름 또는 이어하기 코드', max: 40, go: '이어하기', swap: '새로 시작할래요', to: 'new' },
+    setpw: { title: '비밀번호 정하기', note: '다른 기기에서도 이름과 비밀번호만 넣으면 이 계정으로 들어와요. 4~20글자로 정하고, 다른 곳에서 쓰는 비밀번호는 쓰지 마세요.', hint: '새 비밀번호', max: 20, go: '정하기' },
+  };
+  const PW_ASKED = 'choice-shooting-arena-pw-asked';
+  let nameMode = 'new', loginName = '', replaceOk = '';
+  function openNameDialog(kind) {
+    const d = NAME_DIALOGS[kind], secret = kind === 'login' || kind === 'setpw';
+    nameMode = kind; replaceOk = '';
+    nameUi.title.textContent = d.title;
+    nameUi.note.textContent = kind === 'login' ? `'${loginName}' 계정이 있어요. 비밀번호를 넣으면 하던 기록 그대로 이어져요.` : d.note;
+    nameUi.input.value = ''; nameUi.input.type = secret ? 'password' : 'text';
+    nameUi.input.maxLength = d.max;
+    nameUi.input.placeholder = d.hint;
+    nameUi.input.setAttribute('aria-label', d.hint);
+    nameUi.go.textContent = d.go;
+    nameUi.swap.textContent = d.swap || '';
+    nameUi.swap.hidden = !d.swap || !Online.enabled || !!Online.acc.name;
     nameUi.cancel.hidden = !Online.acc.name;
+    nameUi.cancel.textContent = kind === 'setpw' ? '나중에' : '취소';
     nameUi.msg.textContent = '';
     nameUi.overlay.hidden = false;
     if (!isTouch) nameUi.input.focus({ preventScroll: true });
   }
-  nameUi.swap.addEventListener('click', () => openNameDialog(!restoring));
-  nameUi.cancel.addEventListener('click', () => { nameUi.overlay.hidden = true; });
+  // 비밀번호가 없는 계정이면 로비에서 한 번만 권함
+  function suggestPassword() {
+    if (Online.hasPw !== false || !Online.acc.uid || !save.games || state !== 'menu' || Net.role || Net.incoming) return;
+    if (['nameOverlay', 'netOverlay', 'partyOverlay', 'panelOverlay', 'resultOverlay'].some((id) => $(id) && !$(id).hidden)) return;
+    try { if (localStorage.getItem(PW_ASKED)) return; localStorage.setItem(PW_ASKED, '1'); } catch (_) { return; }
+    openNameDialog('setpw');
+  }
+  // 서버를 기다리지 않고 바로 시작 (계정은 뒤에서 만들어짐)
+  function startNew(name) { Online.acc.name = name; Online.writeLocal(); Online.sync(); }
+  const closeNameDialog = () => { nameUi.overlay.hidden = true; nameUi.input.blur(); nameUi.input.value = ''; renderProfile(); };
+  nameUi.swap.addEventListener('click', () => {
+    if (nameUi.go.disabled) return;
+    if (nameMode === 'login') { startNew(loginName); closeNameDialog(); } else openNameDialog(NAME_DIALOGS[nameMode].to);
+  });
+  nameUi.cancel.addEventListener('click', closeNameDialog);
   nameUi.form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     if (nameUi.go.disabled) return;
-    const v = cleanInput(nameUi.input.value);
-    if (restoring && save.games > 0 && restoreConfirm !== v) {
-      restoreConfirm = v;
+    const v = cleanInput(nameUi.input.value), kind = nameMode, named = NAME_RE.test(v);
+    if ((kind === 'login' || (kind === 'restore' && !named)) && save.games > 0 && replaceOk !== v) {
+      replaceOk = v;
       nameUi.msg.textContent = '지금 이 기기의 기록은 불러온 기록으로 바뀌어요. 계속하려면 한 번 더 누르세요.';
       return;
     }
-    nameUi.go.disabled = true; nameUi.msg.textContent = restoring ? '불러오는 중…' : '';
+    nameUi.go.disabled = true; nameUi.msg.textContent = '확인하는 중…';
     try {
-      if (restoring) await Online.restore(v);
+      if (kind === 'setpw') await Online.setPassword(v);
+      else if (kind === 'login') await Online.login(loginName, v);
+      else if (kind === 'restore' && !named) await Online.restore(v);
       else {
-        if (!NAME_RE.test(v)) throw new Error('bad_name');
-        // 서버를 기다리지 않고 바로 시작 (계정은 뒤에서 만들어짐)
-        Online.acc.name = v; Online.writeLocal(); Online.sync();
+        if (!named) throw new Error('bad_name');
+        let login = false;
+        try { if (Online.enabled) ({ login } = await Online.api('lookup', { name: v })); } catch (e) { if (kind === 'restore') throw e; }
+        if (login) { loginName = v; openNameDialog('login'); nameUi.go.disabled = false; return; }
+        if (kind === 'restore') throw new Error('no_login');
+        startNew(v);
       }
-      nameUi.overlay.hidden = true; nameUi.input.blur();
-      renderProfile();
-    } catch (e) { nameUi.msg.textContent = Online.errorText(e); }
+      closeNameDialog();
+      if (kind === 'setpw') toast('비밀번호를 정했어요. 이제 이름과 비밀번호로 어디서나 들어올 수 있어요.');
+    } catch (e) { nameUi.msg.textContent = kind === 'setpw' && e.message === 'name_taken' ? '같은 이름에 먼저 비밀번호를 건 사람이 있어요. [친구]에서 이름을 바꾼 뒤 다시 해 주세요.' : Online.errorText(e); }
     nameUi.go.disabled = false;
   });
   function renderProfile() {
@@ -4035,7 +4187,7 @@
   const showPeople = (people) => party.list.replaceChildren(...people.map((p) => personRow(p, [p.friend === false ? ['ask', '친구 요청'] : ['call', '부르기']])));
   function callFriend(p) { party.overlay.hidden = true; Net.sendInvite({ code: p.code, name: p.name }); }
   async function openParty() {
-    if (!Online.acc.name) { openNameDialog(false); return; }
+    if (!Online.acc.name) { openNameDialog('new'); return; }
     party.input.value = ''; party.list.replaceChildren(); party.overlay.hidden = false;
     party.msg.textContent = Online.acc.uid ? '' : '아직 서버에 연결되지 않았어요. 잠시 뒤에 다시 해 주세요.';
     if (!FS.active() || !App.ios()) party.input.focus({ preventScroll: true }); // 누른 순간에 선택해야 화면 키보드가 바로 뜸
@@ -6634,7 +6786,7 @@
   requestAnimationFrame(frame);
   Store.connect();
   renderProfile();
-  if (!Online.acc.name) openNameDialog(false); else Online.sync(true);
+  if (!Online.acc.name) openNameDialog('new'); else Online.sync(true);
   Net.schedule(2000);
 
   // 디버그/테스트용 훅
