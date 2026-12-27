@@ -3477,7 +3477,8 @@
       const [a, b] = teamKills, res = a > b ? 'win' : a < b ? 'lose' : 'draw';
       ui.resultTitle.textContent = res === 'win' ? '승리!' : res === 'lose' ? '패배' : '무승부';
       ui.resultBody.textContent = `${NET_KINDS[this.kind].name} · ${this.friend.name}님과 ${NET_KINDS[this.kind].friendTeam ? '대결' : '한 팀'}\n${this.kind === 'duel' ? `나 ${a} : ${b} ${this.friend.name}` : `아군 ${a} : ${b} 적`} · 내 처치 ${kills}`;
-      ui.resultTrophy.className = 'result-trophy'; ui.resultTrophy.textContent = '친선전이라 트로피와 코인은 그대로예요';
+      score = Math.round(score + (res === 'win' ? 1500 : res === 'draw' ? 500 : 0));
+      finishTrophies('team', res); // 친구와 한 경기도 팀전과 똑같이 트로피·보상·연승에 들어감 (각자 자기 기록에)
       const again = $('againButton'); again.hidden = false; again.textContent = this.again[1] ? '한 판 더 (친구가 기다려요)' : '한 판 더';
       if (res === 'win') SFX.round(); else SFX.lose();
       Music.play('menu');

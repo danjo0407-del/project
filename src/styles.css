@@ -763,3 +763,13 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 /* 아이폰 전체화면 안내 */
 .full-steps { display: grid; gap: 10px; padding-left: 24px; line-height: 1.5; font-size: 15px; }
 .full-steps b { color: #fde68a; }
+
+/* 결과 창: 보상 글이 길어도 버튼이 화면 밖으로 나가지 않게 */
+#resultOverlay .dialog { max-height: 100%; overflow-y: auto; }
+@media (max-height: 500px) {
+  #resultOverlay { padding-top: 8px; padding-bottom: calc(8px + var(--safe-b)); }
+  #resultOverlay .dialog { max-width: 600px; padding: 12px 20px; }
+  #resultOverlay h1 { font-size: 20px; margin-bottom: 4px; }
+  #resultOverlay p { font-size: 13px; line-height: 1.45; margin-bottom: 8px; }
+  #resultOverlay .dialog > button { padding: 9px 26px; }
+}
