@@ -2987,19 +2987,22 @@
 
   // 중계 서버를 거치는 연결. RTCDataChannel처럼 쓰지만, 끊겨도 스스로 다시 잇고 못 받은 메시지를 다시 보냄
   const RELAY_AFTER = 4000; // 바로 잇기를 이만큼 기다려 보고 중계도 시작
+  // 서버는 여러 대라서 둘이 동시에 붙으면 서로 다른 서버로 갈리기 쉬움.
+  // 그래서 초대한 쪽(anchor)은 먼저 붙어 자리를 지키고, 상대는 조금 늦게 붙어 만날 때까지 다시 찾아감
   class Relay {
-    constructor(join) {
+    constructor(join, anchor) {
+      this.anchor = anchor;
       this.join = JSON.stringify(join);
-      this.readyState = 'connecting'; this.synced = false; this.tries = 0; this.heard = this.since = 0;
+      this.readyState = 'connecting'; this.synced = false; this.tries = 0; this.heard = this.born = 0;
       this.n = this.got = 0; this.out = []; // 보낸 번호, 받은 번호, 상대가 받았다고 확인하지 않은 메시지
-      this.connect();
+      if (anchor) this.connect(); else this.retry(1200);
     }
     get bufferedAmount() { return this.synced ? this.ws.bufferedAmount : Infinity; }
     connect() {
       clearTimeout(this.timer);
       if (this.readyState === 'closed') return;
       const old = this.ws, ws = this.ws = new WebSocket(location.origin.replace(/^http/, 'ws') + '/ws');
-      this.synced = false;
+      this.synced = false; this.born = Date.now();
       if (old) old.close();
       this.retry(9000);
       ws.onopen = () => { if (this.ws === ws) ws.send(this.join); };
@@ -3007,24 +3010,26 @@
       ws.onclose = (ev) => {
         if (this.ws !== ws) return;
         this.synced = false;
-        if (ev.code === 4000) this.end(); else this.retry(400);
+        if (ev.code === 4000) this.end(); else this.retry(this.anchor ? 200 : 1200);
       };
     }
-    // 짝이 없으면(상대가 아직 안 왔거나 서로 다른 서버에 붙었으면) 조금씩 간격을 늘리며 다시 연결
     retry(ms) {
       clearTimeout(this.timer);
-      this.timer = setTimeout(() => this.connect(), Math.min(15000, ms * 1.5 ** this.tries) + Math.random() * 1200);
+      this.timer = setTimeout(() => this.connect(), Math.max(ms, Math.min(4000, ms * 1.4 ** this.tries)));
     }
     frame(f) {
       this.heard = Date.now();
       if (f[0] === '{') {
         const { t } = JSON.parse(f);
         if (t === 'pair') { this.synced = false; this.retry(4000); this.ws.send('h' + this.got); }
-        else { this.synced = false; this.tries++; this.retry(1800); }
+        else { // 짝이 아직 없거나(wait) 나갔음(gone)
+          this.synced = false;
+          if (this.anchor) this.retry(20000); else { this.tries++; this.retry(t === 'gone' ? 1200 : 600); }
+        }
       } else if (f[0] === 'h') {
         clearTimeout(this.timer);
         this.acked(Number(f.slice(1)));
-        this.synced = true; this.tries = 0; this.since = Date.now();
+        this.synced = true; this.tries = 0;
         for (const [n, text] of this.out) this.post(n, text);
         if (this.readyState === 'connecting') { this.readyState = 'open'; if (this.onopen) this.onopen(); }
       } else if (f[0] === 'd') {
@@ -3046,15 +3051,15 @@
     watch(calm) {
       if (!this.synced) return;
       const t = Date.now();
-      if (t - this.heard > 5000) { this.tries++; this.connect(); } else if (calm && t - this.since > 90000) this.connect();
+      if (t - this.heard > 5000) { this.tries++; this.connect(); } else if (calm && t - this.born > (this.anchor ? 90000 : 120000)) this.connect();
     }
     end() {
       if (this.readyState === 'closed') return;
       this.readyState = 'closed'; this.synced = false;
-      clearTimeout(this.timer); this.ws.close();
+      clearTimeout(this.timer); if (this.ws) this.ws.close();
       if (this.onclose) this.onclose();
     }
-    close() { if (this.ws.readyState === 1 && this.synced) this.ws.send('x'); this.onclose = null; this.end(); }
+    close() { if (this.synced && this.ws.readyState === 1) this.ws.send('x'); this.onclose = null; this.end(); }
   }
 
   const Net = {
@@ -3220,7 +3225,7 @@
         this.relayTimer = null;
         if (this.relay || this.dc || !this.role) return;
         $('netText').textContent = '서버를 거쳐 친구와 연결하는 중…';
-        this.useChannel(this.relay = new Relay({ uid: Online.acc.uid, key: Online.acc.key, id: this.invite, peer: this.peer.code }));
+        this.useChannel(this.relay = new Relay({ uid: Online.acc.uid, key: Online.acc.key, id: this.invite, peer: this.peer.code }, this.role === 'host'));
       }, ms);
     },
     // 바로 잇기와 중계가 둘 다 열릴 수 있으므로 초대한 쪽이 먼저 열린 길을 고르고, 상대는 말이 들어온 길을 따라감

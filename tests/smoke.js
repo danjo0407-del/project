@@ -11,7 +11,8 @@ must('wrong pw',(await call('login',{name:N[0],password:'nope'})).error==='wrong
 let url=REMOTE;if(!url){await new Promise(r=>server.listen(0,r));url='ws://127.0.0.1:'+server.address().port+'/ws'}
 const id='SMQKETESTAAA';const conn=(me,peer)=>new Promise((ok,no)=>{const w=new WebSocket(url);const q=[];w.q=q;w.on('error',no);w.on('unexpected-response',(_,r)=>no(new Error('http '+r.statusCode)));w.on('close',c=>q.push('close'+c));w.on('message',m=>{m=m.toString();if(m[0]==='p')w.send('q'+m.slice(1));q.push(m)});w.on('open',()=>{w.send(JSON.stringify({uid:me.uid,key:me.key,id,peer:peer.uid}));ok(w)})});
 const wait=async(f,ms)=>{const t=Date.now();while(!f()){if(Date.now()-t>ms)return false;await new Promise(r=>setTimeout(r,5))}return true};
-let A,B,paired=false,tries=0;while(!paired&&tries<6){tries++;[A,B]=await Promise.all([conn(a,b),conn(b,a)]);paired=await wait(()=>[A,B].every(w=>w.q.some(m=>m.includes('pair'))),5000);if(!paired){console.log('try',tries,A.q,B.q);A.close();B.close()}}
+// 게임과 같은 방식: a가 먼저 붙어 기다리고 b가 만날 때까지 찾아감
+let B,paired=false,tries=0;const A=await conn(a,b);must('host waits',await wait(()=>A.q.length,9000));while(!paired&&tries<8){tries++;B=await conn(b,a);paired=await wait(()=>B.q.length,9000)&&B.q[0].includes('pair');if(!paired){console.log('try',tries,B.q);B.close()}}
 must('paired, tries '+tries,paired);const t=[];for(let i=0;i<30;i++){const s=performance.now();A.send('p'+i);must2(await wait(()=>A.q.includes('q'+i),5000));t.push(performance.now()-s)}function must2(v){if(!v)throw new Error('echo lost')}
 t.sort((x,y)=>x-y);console.log('ok relay round trip ms (two hops) median',t[15].toFixed(0),'max',t[29].toFixed(0));
 const X=await conn({uid:a.uid,key:'wrong'},b);must('stranger refused',await wait(()=>X.q.some(m=>m==='close4000'),8000));A.close();B.close();
