@@ -4712,17 +4712,104 @@
             }
           }
           if (lv >= 7) {
-            // 빛의 날개
-            G.wing = G.wing || new T.PlaneGeometry(30, 46);
-            const wingMat = new T.MeshBasicMaterial({ color: ec, transparent: true, opacity: 0.55, side: T.DoubleSide }); mats.push(wingMat);
-            const edgeMat = new T.MeshBasicMaterial({ color: lv >= 8 ? '#fef3c7' : '#ffffff', transparent: true, opacity: 0.9, side: T.DoubleSide }); mats.push(edgeMat);
+            // 빛의 날개: 여러 겹 깃털이 부채처럼 펼쳐지고 날갯짓하며 빛가루를 흩뿌림
+            //   7 기본 깃털 날개 · 8 금빛 테두리 + 빛가루 · 9 더 크고 깃털 한 줄 더 · 10 무지개로 빛나는 날개
+            if (!G.glowTex) {
+              const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+              const cx = cv.getContext('2d'), gr = cx.createRadialGradient(32, 32, 0, 32, 32, 32);
+              gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.25, 'rgba(255,255,255,0.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+              cx.fillStyle = gr; cx.fillRect(0, 0, 64, 64);
+              G.glowTex = new T.CanvasTexture(cv);
+            }
+            // 깃털 모양(밑동 → 끝으로 갈수록 색이 진해짐)
+            const featherGeo = (len, wid) => {
+              const s = new T.Shape();
+              s.moveTo(0, 0);
+              s.quadraticCurveTo(wid, len * 0.35, wid * 0.55, len * 0.82);
+              s.quadraticCurveTo(wid * 0.2, len * 1.02, 0, len);
+              s.quadraticCurveTo(-wid * 0.45, len * 0.6, -wid * 0.35, len * 0.2);
+              s.quadraticCurveTo(-wid * 0.2, len * 0.04, 0, 0);
+              const gm = new T.ShapeGeometry(s, 6), pos = gm.attributes.position, col = [];
+              for (let i = 0; i < pos.count; i++) { const k = clamp(pos.getY(i) / len, 0, 1); const v = 1 - k * 0.55; col.push(v, v, v); }
+              gm.setAttribute('color', new T.Float32BufferAttribute(col, 3));
+              return gm;
+            };
+            G.featherL = G.featherL || featherGeo(34, 7);
+            G.featherM = G.featherM || featherGeo(24, 6.5);
+            G.featherS = G.featherS || featherGeo(15, 6);
+            const base = new T.Color(ec), light = base.clone().lerp(new T.Color('#ffffff'), 0.55);
+            const fm = (color, opacity, add) => {
+              const m = new T.MeshBasicMaterial({ color, vertexColors: true, transparent: true, opacity, side: T.DoubleSide, depthWrite: false, blending: add ? T.AdditiveBlending : T.NormalBlending });
+              mats.push(m); return m;
+            };
+            const priMat = fm(base.clone().lerp(new T.Color('#ffffff'), 0.25), 0.85);
+            const covMat = fm(light, 0.95);
+            const glowMat = fm(light, 0.35, true);
+            const rimMat = lv >= 8 ? fm(new T.Color('#fde68a'), 0.75, true) : null;
+            const sprMat = new T.SpriteMaterial({ map: G.glowTex, color: light, transparent: true, depthWrite: false, blending: T.AdditiveBlending }); mats.push(sprMat);
+            const big = lv >= 9 ? 1.42 : 1.2;
+            const nPri = lv >= 9 ? 8 : 7;
             const wings = [-1, 1].map((sd) => {
-              const hold = new T.Group(); hold.position.set(-14, 62, 6 * sd); inner.add(hold);
-              const w = new T.Mesh(G.wing, wingMat); w.position.set(-6, 10, 16 * sd); w.rotation.set(0, sd * 0.5, sd * 0.35); w.userData.noOutline = true; hold.add(w);
-              if (lv >= 8) { const ed = new T.Mesh(G.wing, edgeMat); ed.scale.set(1.08, 0.12, 1); ed.position.set(-6, 32, 16 * sd); ed.rotation.copy(w.rotation); ed.userData.noOutline = true; hold.add(ed); }
-              return { hold, sd };
+              const hold = new T.Group(); hold.position.set(-14, 64, 5 * sd); inner.add(hold);
+              // 날개 판: 안쪽 +X가 몸 바깥, +Y가 위 (살짝 뒤로 젖힘)
+              const wg = new T.Group(); wg.rotation.y = -sd * (Math.PI / 2 + 0.38); wg.scale.setScalar(big); hold.add(wg);
+              const pri = [], cov = [];
+              // 큰 깃털(바깥) — 수평에 가까운 것부터 위쪽까지 부채꼴
+              for (let i = 0; i < nPri; i++) {
+                const k = i / (nPri - 1), a = -1.42 + k * 1.3;
+                const piv = new T.Group(); piv.position.set(4 + k * 9, 2 + k * 5, 0); wg.add(piv);
+                const sc = 1.15 - Math.abs(k - 0.35) * 0.55;
+                const f = new T.Mesh(G.featherL, priMat); f.scale.set(1, sc, 1); f.userData.noOutline = true; piv.add(f);
+                const gl = new T.Mesh(G.featherL, glowMat); gl.scale.set(1.5, sc * 1.08, 1); gl.position.z = -0.6; gl.userData.noOutline = true; piv.add(gl);
+                if (rimMat) { const r = new T.Mesh(G.featherL, rimMat); r.scale.set(1.25, sc * 1.05, 1); r.position.z = -0.3; r.userData.noOutline = true; piv.add(r); }
+                piv.rotation.z = a; pri.push({ piv, a, k });
+              }
+              // 중간 깃털 한 줄(9단계부터)
+              if (lv >= 9) for (let i = 0; i < 6; i++) {
+                const k = i / 5, a = -1.3 + k * 1.15;
+                const f = new T.Mesh(G.featherM, priMat); f.position.set(3 + k * 7, 2 + k * 4, 0.4); f.rotation.z = a; f.userData.noOutline = true; wg.add(f);
+              }
+              // 작은 덮깃(안쪽, 밝은 색)
+              for (let i = 0; i < 5; i++) {
+                const k = i / 4, a = -1.25 + k * 1.1;
+                const f = new T.Mesh(G.featherS, covMat); f.position.set(1 + k * 6, 1 + k * 4, 0.8); f.rotation.z = a; f.userData.noOutline = true; wg.add(f);
+                cov.push(f);
+              }
+              // 날개 뿌리의 빛
+              const core = new T.Sprite(sprMat); core.scale.set(22, 22, 1); core.position.set(4, 5, 1); wg.add(core);
+              // 빛가루(8단계부터): 날개 끝에서 흩날림
+              const dust = [];
+              if (lv >= 8) for (let i = 0; i < 7; i++) {
+                const m = new T.SpriteMaterial({ map: G.glowTex, color: lv >= 8 ? '#fde68a' : light, transparent: true, depthWrite: false, blending: T.AdditiveBlending }); mats.push(m);
+                const s = new T.Sprite(m); wg.add(s); dust.push({ s, m, ph: i / 7, i });
+              }
+              return { hold, wg, sd, pri, dust };
             });
-            anims.push((t) => wings.forEach(({ hold, sd }) => { hold.rotation.x = sd * (0.15 + Math.sin(t * 5) * 0.18); }));
+            const hsl = new T.Color();
+            anims.push((t) => {
+              const flap = Math.sin(t * 4.2);
+              for (const { hold, sd, pri, dust } of wings) {
+                // 날갯짓: 위아래로 흔들고, 내려칠 때 깃털이 활짝 펴짐
+                hold.rotation.x = sd * (0.12 + flap * 0.22);
+                hold.rotation.y = sd * Math.sin(t * 4.2 + 0.6) * 0.08;
+                for (const p of pri) p.piv.rotation.z = p.a - (1 - p.k) * (0.12 + flap * 0.1) + Math.sin(t * 6 + p.k * 4) * 0.025;
+                for (const d of dust) {
+                  const q = (t * 0.55 + d.ph) % 1, ang = -1.3 + ((d.i * 0.37) % 1) * 1.2;
+                  const r = 26 + q * 22;
+                  d.s.position.set(Math.cos(ang + Math.PI / 2) * -r * 0.2 + Math.sin(-ang) * r, Math.cos(ang) * r - q * 10, -q * 6);
+                  const sz = 5 * (1 - q) + 1.5; d.s.scale.set(sz, sz, 1);
+                  d.m.opacity = (1 - q) * 0.9;
+                  if (lv >= 10) d.m.color.setHSL((t * 0.4 + d.ph) % 1, 0.9, 0.7);
+                }
+              }
+              glowMat.opacity = 0.28 + Math.sin(t * 3) * 0.1;
+              if (rimMat) rimMat.opacity = 0.6 + Math.sin(t * 3 + 1) * 0.2;
+              if (lv >= 10) {
+                // 초월: 날개 색이 무지개처럼 천천히 바뀜
+                hsl.setHSL((t * 0.12) % 1, 0.85, 0.66); priMat.color.copy(hsl);
+                hsl.setHSL((t * 0.12 + 0.08) % 1, 0.9, 0.82); covMat.color.copy(hsl); glowMat.color.copy(hsl); sprMat.color.copy(hsl);
+              }
+            });
           }
         }
         // 높은 등급: 주위를 도는 보석 + (전설) 발밑 빛
