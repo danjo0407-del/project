@@ -773,3 +773,15 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   #resultOverlay p { font-size: 13px; line-height: 1.45; margin-bottom: 8px; }
   #resultOverlay .dialog > button { padding: 9px 26px; }
 }
+
+/* 상점 */
+.lobby-links .shop-link { background: linear-gradient(180deg, #fde047, #f59e0b); color: #422006; }
+.shop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 6px 0 12px; }
+.shop-card { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 14px 10px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 2px solid rgba(250, 204, 21, 0.35); }
+.shop-card b { font-size: 17px; }
+.shop-card > span { transform: scale(1.5); margin: 6px 0; }
+.shop-card button { width: 100%; min-height: 46px; border: 0; border-radius: 12px; font-size: 17px; font-weight: 900; background: #facc15; color: #422006; cursor: pointer; }
+.shop-card button:disabled { opacity: 0.45; cursor: not-allowed; }
+.shop-agree { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; font-weight: 700; line-height: 1.4; }
+.shop-agree input { width: 24px; height: 24px; flex: none; }
+.shop-closed { text-align: center; font-weight: 800; margin: 8px 0; }

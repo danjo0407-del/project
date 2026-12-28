@@ -271,6 +271,7 @@
     v: 1, updatedAt: 0, trophies: {}, best: 0, games: 0, wins: 0, losses: 0, draws: 0, kills: 0,
     arenaBest: 0, arenaClears: 0, bestScore: 0, hero: 'luna', mode: 'arena', muted: false, streak: 0, bestStreak: 0,
     map: 'random', ffaGames: 0, ffaWins: 0, coins: 0, sp: 0, evo: {}, coinsEarned: 0, trophyRewardAt: 0, rewardFix: 1, skins: {}, skin: {},
+    paidCoin: 0, paidSp: 0, paidFor: '', // 상점에서 산 것 중 이 기록에 이미 넣은 양과 그 계정
   });
   let save = freshSave();
   const sumTrophies = (s) => Object.values(s.trophies).reduce((a, b) => a + b, 0);
@@ -338,6 +339,7 @@
       s.trophyRewardAt = Math.floor(Math.max(s.best, sumTrophies(s)) / TROPHY_STEP) * TROPHY_STEP;
     }
     s.coins = Math.min(s.coins, 9999999); s.sp = Math.min(s.sp, 9999999);
+    if (!/^[A-Z0-9]{8}$/.test(s.paidFor)) s.paidFor = '';
     if (!heroById(s.hero)) s.hero = 'luna';
     if (!MODES.some((m) => m.id === s.mode)) s.mode = 'arena';
     if (!mapById(s.map) || mapById(s.map).hidden) s.map = 'random';
@@ -424,6 +426,7 @@
     no_player: '그 코드를 쓰는 친구를 찾지 못했어요.', already: '이미 친구예요.', full: '친구나 요청이 가득 찼어요.',
     name_taken: '다른 사람이 비밀번호를 걸어 둔 이름이에요. 다른 이름을 써 주세요.', bad_password: '비밀번호는 4~20글자로 정해 주세요.',
     no_login: '이 이름은 비밀번호가 없거나 없는 이름이에요. 이어하기 코드를 넣어 주세요.', wrong_password: '비밀번호가 맞지 않아요. 다시 해 보세요.',
+    shop_closed: '상점은 아직 준비 중이에요.', no_order: '이 계정의 주문을 찾지 못했어요. 돈이 나갔다면 결제할 때 쓴 계정으로 들어와 주세요.', bad_amount: '결제 금액이 주문과 달라서 취소했어요.',
     no_request: '이미 사라진 요청이에요.', too_many: '너무 많이 시도했어요. 잠시 뒤에 다시 해 주세요.',
   };
   const Online = {
@@ -439,13 +442,13 @@
       } catch (_) { /* 저장소 사용 불가 */ }
     },
     writeLocal() { try { localStorage.setItem(ACCOUNT_KEY, JSON.stringify(this.acc)); } catch (_) { /* 저장소 사용 불가 */ } },
-    async api(op, data, keepalive = false) {
+    async api(op, data, keepalive = false, ms = 12000) {
       let res, out;
       try {
         res = await withTimeout(fetch('/api', {
           method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive,
           body: JSON.stringify({ op, uid: this.acc.uid, key: this.acc.key, ...data }),
-        }), 12000);
+        }), ms);
         out = await res.json();
       } catch (_) { throw new Error('network'); }
       if (!res.ok) throw new Error(out.error || 'server');
@@ -499,6 +502,7 @@
         this.state = 'ok';
       } catch (e) { this.state = e.message === 'not_configured' ? 'none' : 'error'; this.again = false; }
       this.busy = false;
+      Shop.again();
       updateSaveStatus(); renderProfile();
       if (this.again || (acc.dirty && this.edits !== edits)) this.timer = setTimeout(() => this.sync(), 300);
       suggestPassword();
@@ -3679,6 +3683,7 @@
     ui.hero.textContent = '-';
     Music.play('menu');
     setTimeout(suggestPassword, 600);
+    setTimeout(() => Shop.again(), 0);
     generateMap(Date.now() & 0xffff);
     setShowcase(currentHero());
     renderLobby();
@@ -3779,6 +3784,96 @@
 
   // ───── 트로피 로드 / 기록 패널 ─────
   let panelKind = null;
+  // ───── 상점: 진짜 돈으로 코인·SP 사기 (토스페이먼츠 결제창) ─────
+  // 서버는 '지금까지 산 합계'만 알려 주고, 이 기록에 아직 안 넣은 만큼만 더함 → 몇 번을 불러도 두 번 들어오지 않음
+  const PAY_KEY = 'choice-shooting-arena-pay-v1';
+  const Shop = {
+    info: null, busy: false, note: '', last: null,
+    say(t) { this.note = t; if (panelKind === 'shop') renderPanel(); },
+    // 게임 중이면 로비로 돌아왔을 때, 다른 기기의 기록으로 바뀌었으면 바뀐 뒤에 again으로 다시 맞춤
+    again() { if (this.last && this.last.uid === Online.acc.uid) this.credit(this.last); },
+    credit(b) {
+      this.last = { coin: b.coin, sp: b.sp, uid: Online.acc.uid };
+      if (state !== 'menu') return;
+      if (save.paidFor !== Online.acc.uid) { if (!b.coin && !b.sp) return; save.paidFor = Online.acc.uid; save.paidCoin = 0; save.paidSp = 0; }
+      const c = Math.max(0, b.coin - save.paidCoin), p = Math.max(0, b.sp - save.paidSp);
+      if (!c && !p) return;
+      save.coins += c; save.sp += p; save.paidCoin += c; save.paidSp += p;
+      Store.commit(); renderLobby(); SFX.round();
+      this.say([c && `코인 ${c.toLocaleString()}개`, p && `SP ${p.toLocaleString()}개`].filter(Boolean).join(', ') + '가 들어왔어요! 고마워요.');
+    },
+    async load() {
+      if (!Online.enabled || !Online.acc.uid) return;
+      try {
+        await this.finish();
+        const r = await Online.api('shop', {}, false, 40000);
+        this.info = r; this.credit(r.bought);
+      } catch (e) { this.info = null; this.note = Online.errorText(e); }
+      if (panelKind === 'shop') renderPanel();
+    },
+    async buy(item) {
+      if (this.busy) return;
+      this.busy = true; this.say('결제창을 여는 중…');
+      try {
+        if (!window.TossPayments) await new Promise((ok, no) => {
+          const s = document.createElement('script');
+          s.src = 'https://js.tosspayments.com/v2/standard'; s.onload = ok; s.onerror = () => { s.remove(); no(new Error('network')); };
+          document.head.append(s);
+        });
+        await Online.sync();
+        const o = await Online.api('order', { item }), home = location.origin + location.pathname;
+        await window.TossPayments(o.clientKey).payment({ customerKey: o.customerKey }).requestPayment({
+          method: 'CARD', amount: { currency: 'KRW', value: o.amount }, orderId: o.orderId, orderName: o.name,
+          successUrl: home + '?pay=ok', failUrl: home + '?pay=fail',
+        });
+      } catch (e) { this.note = e && e.code ? '결제를 취소했어요. 돈은 나가지 않았어요.' : Online.errorText(e); }
+      this.busy = false;
+      if (panelKind === 'shop') renderPanel();
+    },
+    // 결제창에서 돌아왔을 때 주소에 붙어 온 값을 적어 두고 주소는 깨끗하게 지움
+    returned() {
+      const q = new URLSearchParams(location.search), how = q.get('pay');
+      if (!how) return;
+      history.replaceState(null, '', location.pathname);
+      if (how === 'ok' && q.get('paymentKey')) {
+        try { localStorage.setItem(PAY_KEY, JSON.stringify({ orderId: q.get('orderId'), paymentKey: q.get('paymentKey'), amount: Number(q.get('amount')) })); } catch (_) { /* 저장소 사용 불가 */ }
+        this.note = '결제를 확인하는 중…';
+      } else this.note = '결제가 끝나지 않았어요. 돈은 나가지 않았어요.';
+      openPanel('shop');
+    },
+    async finish() {
+      let p = null;
+      try { p = JSON.parse(localStorage.getItem(PAY_KEY)); } catch (_) { /* 저장소 사용 불가 */ }
+      if (!p) return;
+      let r;
+      try { r = await Online.api('pay', p, false, 40000); } catch (e) {
+        if (e.message === 'bad_amount') localStorage.removeItem(PAY_KEY);
+        throw e;
+      }
+      localStorage.removeItem(PAY_KEY); // 여기부터는 서버가 주문을 기억하고 있음
+      if (r.status === 'failed') this.note = '결제가 승인되지 않았어요. 돈은 나가지 않았어요.';
+      if (r.status === 'wait') this.note = '결제를 아직 확인하고 있어요. 잠시 뒤 상점을 다시 열면 들어와요.';
+      this.credit(r.bought);
+    },
+  };
+  function renderShopPanel() {
+    const i = Shop.info, items = i ? i.items : [{ id: 'coin', name: '코인 1,000개', price: 2000 }, { id: 'sp', name: 'SP 1,000개', price: 2000 }];
+    const agreed = document.getElementById('shopAgree')?.checked, on = i && i.open && agreed && !Shop.busy;
+    ui.panelBody.innerHTML = `
+      <div class="evo-wallet"><span><span class="coin-icon"></span> 코인 <b>${save.coins.toLocaleString()}</b></span><span><span class="sp-icon">SP</span> <b>${save.sp.toLocaleString()}</b></span></div>
+      ${i && i.test ? '<p class="panel-note"><b>시험 결제</b> — 진짜 돈은 나가지 않아요.</p>' : ''}
+      <div class="shop-grid">${items.map((it) => `<div class="shop-card">
+        <span class="${it.id === 'coin' ? 'coin-icon' : 'sp-icon'}" aria-hidden="true">${it.id === 'coin' ? '' : 'SP'}</span><b>${it.name}</b>
+        <button type="button" data-buy="${it.id}" ${on ? '' : 'disabled'}>${it.price.toLocaleString()}원</button></div>`).join('')}</div>
+      ${i && i.open ? `<label class="shop-agree"><input type="checkbox" id="shopAgree" ${agreed ? 'checked' : ''}> <span>진짜 돈이 나가요. 만 19세 미만이면 부모님(보호자) 허락을 받았어요.</span></label>
+        <p class="panel-note">부모님 허락 없이 미성년자가 결제하면 본인이나 부모님이 취소할 수 있어요.</p>`
+        : i ? '<p class="shop-closed">상점은 아직 준비 중이에요. 지금은 결제되지 않아요.</p>'
+        : `<p class="shop-closed">${!Online.enabled || !Online.acc.uid ? '이름을 정하고 서버에 저장된 뒤에 살 수 있어요.' : Shop.note ? '' : '불러오는 중…'}</p>`}
+      <p class="panel-note">코인과 SP는 게임에서 이겨도 받을 수 있어요.</p>
+      <p class="panel-msg" id="panelMsg" aria-live="polite">${Shop.note}</p>`;
+  }
+  ui.panelBody.addEventListener('change', (ev) => { if (ev.target.id === 'shopAgree') renderPanel(); });
+
   function openPanel(kind) { panelKind = kind; ui.panel.hidden = false; renderPanel(); }
   function closePanel() { ui.panel.hidden = true; panelKind = null; }
   const encodeSave = () => 'CSA1.' + btoa(unescape(encodeURIComponent(JSON.stringify(save))));
@@ -3865,6 +3960,7 @@
     if (panelKind === 'skin') { ui.panelTitle.textContent = '스킨'; renderSkinPanel(); return; }
     if (panelKind === 'evo') { ui.panelTitle.textContent = '캐릭터 진화'; renderEvoPanel(); return; }
     if (panelKind === 'full') { ui.panelTitle.textContent = '가로 전체화면'; renderFullPanel(); return; }
+    if (panelKind === 'shop') { ui.panelTitle.textContent = '상점'; renderShopPanel(); return; }
     if (panelKind === 'map') {
       ui.panelTitle.textContent = '맵 고르기';
       ui.panelBody.innerHTML = `<p class="panel-note">모든 모드에서 고른 맵으로 싸워요. 지형은 양쪽이 공평하도록 대칭이에요.</p>
@@ -3951,6 +4047,8 @@
       renderLobby();
       return;
     }
+    const buy = ev.target.closest('button[data-buy]');
+    if (buy) { Shop.buy(buy.dataset.buy); return; }
     const sh = ev.target.closest('button[data-skinhero]');
     if (sh) { skinView = sh.dataset.skinhero; renderPanel(); return; }
     const sb = ev.target.closest('button[data-skin]');
@@ -4419,6 +4517,7 @@
   ui.evoButton.addEventListener('click', () => { evoView = currentHero().id; openPanel('evo'); });
   $('skinButton').addEventListener('click', () => { skinView = currentHero().id; openPanel('skin'); });
   $('walletPill').addEventListener('click', () => { evoView = currentHero().id; openPanel('evo'); });
+  $('shopButton').addEventListener('click', () => { Shop.note = ''; openPanel('shop'); Shop.load(); });
   ui.mapButton.addEventListener('click', () => openPanel('map'));
   ui.recordButton.addEventListener('click', () => openPanel('record'));
   ui.panelClose.addEventListener('click', closePanel);
@@ -6879,6 +6978,8 @@
   Store.connect();
   renderProfile();
   if (!Online.acc.name) openNameDialog('new'); else Online.sync(true);
+  Shop.returned();
+  try { if (localStorage.getItem(PAY_KEY)) Online.waitIdle().then(() => Shop.load()); } catch (_) { /* 저장소 사용 불가 */ }
   Net.schedule(2000);
 
   // 디버그/테스트용 훅

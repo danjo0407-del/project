@@ -5,6 +5,8 @@
 //   f:<코드>  친구 목록      r:<코드>  받은 친구 요청
 //   w:<이름>  이 이름과 비밀번호로 들어갈 수 있는 계정 (한 이름에 하나)
 //   n:<이름>  그 이름을 쓰는 사람들의 코드 (이름으로 찾기용. 바뀐 이름이 남을 수 있어 찾을 때 다시 확인)
+//   o:<주문>  상점 주문 (누가, 무엇을, 얼마에, 상태)
+//   q:<코드>  결제 확인이 덜 끝난 주문들      b:<코드>  지금까지 돈을 내고 산 코인·SP의 합계
 // 대전 초대(inv)와 연결 정보(sig)는 u:<코드> 안의 우편함 칸에 잠깐 넣어 두고, 상대가 poll로 가져감
 const crypto = require('node:crypto');
 
@@ -132,7 +134,91 @@ async function claimName(uid, name) {
   need(owner === uid, 409, 'name_taken');
 }
 
+// ───── 상점 (토스페이먼츠) ─────
+// 가격은 반드시 서버가 정함. 열쇠는 Vercel 환경 변수에만 두고, 진짜 사이트에서는 실결제(live) 열쇠가 있어야 상점이 열림
+const ITEMS = {
+  coin: { name: '코인 1,000개', coin: 1000, sp: 0, price: 2000 },
+  sp: { name: 'SP 1,000개', coin: 0, sp: 1000, price: 2000 },
+};
+function tossKeys() {
+  const client = (process.env.TOSS_CLIENT_KEY || '').trim(), secret = (process.env.TOSS_SECRET_KEY || '').trim();
+  const a = /^(test|live)_ck_/.exec(client), b = /^(test|live)_sk_/.exec(secret);
+  if (!a || !b || a[1] !== b[1]) return null;
+  const test = a[1] === 'test';
+  return test && process.env.VERCEL_ENV === 'production' ? null : { client, secret, test };
+}
+async function toss(path, secret, body, idem) {
+  const res = await fetch((process.env.TOSS_API || 'https://api.tosspayments.com') + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { Authorization: 'Basic ' + Buffer.from(secret + ':').toString('base64'), 'Content-Type': 'application/json', ...(idem ? { 'Idempotency-Key': idem } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(15000),
+  });
+  return { status: res.status, data: await res.json() };
+}
+// 한 주문은 몇 번을 확인해도 한 번만 지급
+const PAID_LUA = `
+redis.call('SREM', KEYS[3], ARGV[1])
+if redis.call('HGET', KEYS[1], 'status') == 'paid' then return 0 end
+redis.call('HSET', KEYS[1], 'status', 'paid', 'paidAt', ARGV[4])
+redis.call('HINCRBY', KEYS[2], 'coin', ARGV[2])
+redis.call('HINCRBY', KEYS[2], 'sp', ARGV[3])
+return 1`;
+// 토스에 최종 승인을 요청하고 지급. 'paid' 지급됨, 'failed' 돈이 안 나감, 'wait' 아직 모름(다음에 다시 확인)
+async function settle(uid, orderId) {
+  const keys = tossKeys();
+  const [[owner, item, amount, payKey, status]] = await redis(['HMGET', k('o', orderId), 'uid', 'item', 'amount', 'payKey', 'status']);
+  need(owner === uid && ITEMS[item], 404, 'no_order');
+  if (status === 'paid' || status === 'failed') { await redis(['SREM', k('q', uid), orderId]); return status; }
+  if (!keys || !payKey) return 'wait';
+  const good = (r) => r.status === 200 && r.data.status === 'DONE' && r.data.orderId === orderId && r.data.totalAmount === Number(amount) && r.data.currency === 'KRW';
+  try {
+    let r = await toss('/v1/payments/confirm', keys.secret, { paymentKey: payKey, orderId, amount: Number(amount) }, orderId);
+    const refused = r.status >= 400 && r.status < 500 && ![401, 408, 409, 429].includes(r.status);
+    // 이미 승인된 주문을 다시 확인하는 경우도 있으니 실제 상태를 조회해서 판단
+    if (!good(r)) r = await toss('/v1/payments/' + encodeURIComponent(payKey), keys.secret);
+    if (good(r)) {
+      await redis(['EVAL', PAID_LUA, 3, k('o', orderId), k('b', uid), k('q', uid), orderId, ITEMS[item].coin, ITEMS[item].sp, Date.now()]);
+      return 'paid';
+    }
+    if (!refused || r.status >= 500 || (r.data.status === 'DONE' && r.data.orderId === orderId)) return 'wait';
+  } catch (e) { console.error('toss', e.message); return 'wait'; }
+  await redis(['HSET', k('o', orderId), 'status', 'failed'], ['SREM', k('q', uid), orderId]);
+  return 'failed';
+}
+async function boughtBy(uid) {
+  const [[coin, sp]] = await redis(['HMGET', k('b', uid), 'coin', 'sp']);
+  return { coin: Number(coin) || 0, sp: Number(sp) || 0 };
+}
+
 const OPS = {
+  // 상점 열기: 열렸는지, 가격, 지금까지 산 양. 확인이 덜 끝난 결제가 있으면 여기서 마저 확인
+  async shop(body) {
+    const { uid } = await auth(body), keys = tossKeys();
+    const [waiting] = await redis(['SMEMBERS', k('q', uid)]);
+    if (keys && waiting.length) { await limit('settle', uid, 60, 3600); await Promise.all(waiting.slice(0, 5).map((id) => settle(uid, id))); }
+    return { open: !!keys, test: !!(keys && keys.test), items: Object.entries(ITEMS).map(([id, it]) => ({ id, ...it })), bought: await boughtBy(uid) };
+  },
+  async order(body) {
+    const { uid } = await auth(body), keys = tossKeys();
+    need(keys, 503, 'shop_closed');
+    need(typeof body.item === 'string' && Object.hasOwn(ITEMS, body.item), 400, 'bad_item');
+    await limit('order', uid, 20, 3600);
+    const it = ITEMS[body.item], orderId = 'csa-' + randomCode(20);
+    await redis(['HSET', k('o', orderId), 'uid', uid, 'item', body.item, 'amount', it.price, 'status', 'new', 'at', Date.now()], ['EXPIRE', k('o', orderId), 86400]);
+    return { orderId, clientKey: keys.client, name: it.name, amount: it.price, customerKey: sha('toss:' + uid).slice(0, 40) };
+  },
+  // 결제창에서 돌아온 뒤: 금액을 주문과 맞춰 보고 최종 승인
+  async pay(body) {
+    const { uid } = await auth(body);
+    need(/^csa-[A-Z0-9]{20}$/.test(body.orderId) && typeof body.paymentKey === 'string' && /^[\w=-]{1,200}$/.test(body.paymentKey), 400, 'no_order');
+    await limit('settle', uid, 60, 3600);
+    const id = body.orderId, [[owner, amount, payKey]] = await redis(['HMGET', k('o', id), 'uid', 'amount', 'payKey']);
+    need(owner === uid, 404, 'no_order');
+    need(Number(body.amount) === Number(amount), 400, 'bad_amount');
+    if (!payKey) await redis(['HSETNX', k('o', id), 'payKey', body.paymentKey], ['PERSIST', k('o', id)], ['SADD', k('q', uid), id]);
+    return { status: await settle(uid, id), bought: await boughtBy(uid) };
+  },
   // 이 이름으로 들어갈 수 있는 계정이 있는지
   async lookup(body, ip) {
     const name = cleanName(body.name);
