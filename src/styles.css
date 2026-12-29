@@ -790,3 +790,22 @@ input, textarea { user-select: text; -webkit-user-select: text; }
 .shop-card button { width: 100%; min-height: 44px; border: 0; border-radius: 12px; font-size: 16px; font-weight: 900; background: #4ade80; color: #052e16; cursor: pointer; }
 .shop-card button:disabled { opacity: 0.45; cursor: not-allowed; }
 .shop-msg { min-height: 0; margin: 0 !important; text-align: center; font-size: 15px; font-weight: 800; }
+
+/* 캐릭터 칭호 */
+.title-tag { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 11px; font-weight: 900; line-height: 1.5; white-space: nowrap; color: #1c1917; background: #fde047; }
+.title-tag.t0 { display: none; }
+.title-tag.t2 { background: linear-gradient(90deg, #fde047, #fb923c); }
+.title-tag.t3 { background: linear-gradient(90deg, #fb923c, #f472b6); }
+.title-tag.t4 { background: linear-gradient(90deg, #67e8f9, #a5b4fc); }
+.title-tag.t5 { background: linear-gradient(90deg, #fca5a5, #fde047, #86efac, #93c5fd, #d8b4fe); }
+.card-name .title-tag, .hero-trophies .title-tag { margin-left: 6px; }
+.plate-tags { display: flex; align-items: center; justify-content: center; gap: 5px; }
+#plateTitle { line-height: 1; }
+#plateTitle:empty, #plateNext:empty { display: none; }
+#plateNext { margin-left: 2px; font-size: 10px; font-weight: 700; color: #cbd5e1; white-space: nowrap; }
+/* 아주 낮은 가로 화면(주소창이 있는 휴대폰): 플레이 버튼이 잘리지 않게 줄임 */
+@media (orientation: landscape) and (max-height: 365px) {
+  .hero-plate .plate-change { display: none; }
+  .lobby-links { gap: 5px; }
+  .lobby-links button { min-height: 32px; padding-top: 2px; padding-bottom: 2px; }
+}

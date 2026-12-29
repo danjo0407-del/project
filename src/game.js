@@ -270,13 +270,20 @@
   const freshSave = () => ({
     v: 1, updatedAt: 0, trophies: {}, best: 0, games: 0, wins: 0, losses: 0, draws: 0, kills: 0,
     arenaBest: 0, arenaClears: 0, bestScore: 0, hero: 'luna', mode: 'arena', muted: false, streak: 0, bestStreak: 0,
-    map: 'random', ffaGames: 0, ffaWins: 0, coins: 0, sp: 0, evo: {}, coinsEarned: 0, trophyRewardAt: 0, rewardFix: 1, skins: {}, skin: {},
+    map: 'random', ffaGames: 0, ffaWins: 0, coins: 0, sp: 0, evo: {}, coinsEarned: 0, trophyRewardAt: 0, rewardFix: 1, skins: {}, skin: {}, titles: {},
     giftId: '', // 이 기록에 넣은 마지막 하루 선물 (계정:날짜)
   });
   let save = freshSave();
   const sumTrophies = (s) => Object.values(s.trophies).reduce((a, b) => a + b, 0);
   const totalTrophies = () => sumTrophies(save);
   const heroTrophies = (h) => save.trophies[h.id] || 0;
+  // 캐릭터 칭호: 한 캐릭터로 1000트로피를 모을 때마다 하나씩 올라가고, 트로피가 줄어도 사라지지 않음
+  const TITLE_STEP = 1000;
+  const TITLES = [null, { name: '맥시멈', color: '#fde047' }, { name: '슈퍼 맥시멈', color: '#fb923c' }, { name: '울트라 맥시멈', color: '#f472b6' },
+    { name: '하이퍼 맥시멈', color: '#67e8f9' }, { name: '레전드 맥시멈', color: '#c4b5fd' }];
+  const titleFor = (trophies) => Math.min(TITLES.length - 1, Math.floor(trophies / TITLE_STEP));
+  const titleLevel = (h) => Math.max(save.titles[h.id] || 0, titleFor(heroTrophies(h)));
+  const titleTag = (h) => { const lv = titleLevel(h); return lv ? `<span class="title-tag t${lv}">${TITLES[lv].name}</span>` : ''; };
   const evoLevel = (h) => Math.min(EVO_MAX, Math.max(1, save.evo[h.id] || 1));
   const ownsSkin = (h, id) => id === 'base' || (save.skins[h.id] || []).includes(id);
   const skinOf = (h) => (ownsSkin(h, save.skin[h.id]) ? save.skin[h.id] : 'base');
@@ -302,7 +309,7 @@
     const s = freshSave();
     if (!raw || typeof raw !== 'object') return s;
     for (const k of Object.keys(s)) {
-      if (k === 'trophies' || k === 'evo' || k === 'skins' || k === 'skin') continue;
+      if (k === 'trophies' || k === 'evo' || k === 'skins' || k === 'skin' || k === 'titles') continue;
       if (typeof raw[k] === typeof s[k]) s[k] = raw[k];
     }
     for (const k of Object.keys(s)) if (typeof s[k] === 'number') s[k] = Math.max(0, Math.floor(Number(s[k]) || 0));
@@ -312,6 +319,11 @@
         const v = Math.floor(Number(raw.trophies[h.id]) || 0);
         if (v > 0) s.trophies[h.id] = Math.min(v, 99999);
       }
+    }
+    for (const h of HEROES) {
+      const had = raw.titles && typeof raw.titles === 'object' ? Math.floor(Number(raw.titles[h.id]) || 0) : 0;
+      const lv = Math.max(clamp(had, 0, TITLES.length - 1), titleFor(s.trophies[h.id] || 0));
+      if (lv) s.titles[h.id] = lv;
     }
     if (raw.evo && typeof raw.evo === 'object') {
       for (const h of HEROES) {
@@ -2903,7 +2915,7 @@
   }
   function finishTrophies(kind, res) {
     if (!player) return;
-    const h = player.hero, before = heroTrophies(h), bestBefore = save.best;
+    const h = player.hero, before = heroTrophies(h), bestBefore = save.best, titleBefore = titleLevel(h);
     let d, breakdown = '';
     if (kind === 'team') {
       if (res === 'win') {
@@ -2934,6 +2946,8 @@
         : `${cleared}라운드 클리어 +${arenaTrophies(cleared)}` + (res === 'win' ? ` · 완전 클리어 보너스 +${ARENA_CLEAR_BONUS}` : '');
     }
     save.trophies[h.id] = before + d;
+    const title = titleLevel(h);
+    if (title) save.titles[h.id] = title;
     save.games += 1;
     save.kills += kills;
     save.bestScore = Math.max(save.bestScore, Math.round(score));
@@ -2951,7 +2965,8 @@
     const tr = claimTrophyRewards();
     Store.commit();
     const newly = HEROES.filter((x) => unlockAt(x.id) > bestBefore && unlockAt(x.id) <= save.best);
-    ui.resultTrophy.textContent = `트로피 ${d >= 0 ? '+' : ''}${d}   ${h.name} ${before + d} · 총 ${totalTrophies()}`
+    ui.resultTrophy.textContent = (title > titleBefore ? `칭호 획득! ${h.name} — ${TITLES[title].name}\n` : '')
+      + `트로피 ${d >= 0 ? '+' : ''}${d}   ${h.name} ${before + d} · 총 ${totalTrophies()}`
       + (breakdown ? `\n${breakdown}` : '')
       + (newly.length ? `\n새 캐릭터 해금: ${newly.map((x) => x.name).join(', ')}!` : '')
       + (rw.coin || rw.sp ? `\n보상: 코인 +${rw.coin} · SP +${rw.sp}${rw.note ? ` (${rw.note})` : ''}` : '\n이기면 코인과 SP를 받아요')
@@ -3252,7 +3267,7 @@
     },
     // 내 캐릭터를 알림 (바뀌었을 때만)
     shareMe() {
-      const h = currentHero(), hello = { t: 'hello', v: NET_VERSION, name: Online.acc.name, hero: h.id, evo: evoLevel(h), skin: skinOf(h) };
+      const h = currentHero(), hello = { t: 'hello', v: NET_VERSION, name: Online.acc.name, hero: h.id, evo: evoLevel(h), skin: skinOf(h), title: titleLevel(h) };
       if (this.shared === JSON.stringify(hello)) return;
       this.shared = JSON.stringify(hello); this.send(hello);
     },
@@ -3289,6 +3304,7 @@
         this.friend = {
           hero, name: NAME_RE.test(m.name) ? m.name : '친구',
           evo: clamp(Math.floor(Number(m.evo)) || 1, 1, EVO_MAX), skin: skinById(m.skin).id,
+          title: clamp(Math.floor(Number(m.title)) || 0, 0, TITLES.length - 1),
         };
         const joined = !this.ready;
         this.ready = true; this.silence = 0;
@@ -3661,6 +3677,8 @@
     ui.playButton.classList.toggle('waiting', guest);
     if (!on) return;
     party.name.textContent = Net.friend.name;
+    party.title.textContent = Net.friend.title ? TITLES[Net.friend.title].name : '';
+    party.title.className = `title-tag t${Net.friend.title}`;
     for (const b of party.tabs.querySelectorAll('[data-kind]')) {
       const active = b.dataset.kind === Net.kind;
       b.classList.toggle('active', active); b.setAttribute('aria-pressed', String(active)); b.disabled = guest;
@@ -3694,6 +3712,9 @@
     ui.plateRarity.textContent = r.name;
     ui.plateName.textContent = h.name;
     ui.plateTrophies.textContent = String(heroTrophies(h));
+    const tl = titleLevel(h);
+    $('plateTitle').innerHTML = titleTag(h);
+    $('plateNext').textContent = TITLES[tl + 1] ? `${TITLES[tl + 1].name}까지 ${((tl + 1) * TITLE_STEP - heroTrophies(h)).toLocaleString()}` : '';
     ui.plateSkills.textContent = `궁극기 ${h.sup.name} · 체술 ${TECHS[h.tech].name}`;
     ui.totalTrophies.textContent = totalTrophies().toLocaleString();
     ui.coins.textContent = save.coins.toLocaleString();
@@ -3980,7 +4001,7 @@
       ['개인전 1위', `${save.ffaWins}회 / ${save.ffaGames}판`], ['최고 점수', save.bestScore.toLocaleString()],
     ];
     const heroes = HEROES.filter(isUnlocked).sort((a, b) => heroTrophies(b) - heroTrophies(a))
-      .map((h) => `<li style="--hc:${h.color}"><span class="avatar sm">${h.name[0]}</span><span>${h.name}</span><b>${heroTrophies(h)}</b></li>`).join('');
+      .map((h) => `<li style="--hc:${h.color}"><span class="avatar sm">${h.name[0]}</span><span>${h.name}${titleTag(h)}</span><b>${heroTrophies(h)}</b></li>`).join('');
     ui.panelBody.innerHTML = `
       <div class="stat-grid">${stats.map(([k, v]) => `<div><span>${k}</span><strong>${v}</strong></div>`).join('')}</div>
       <h2>캐릭터별 트로피</h2>
@@ -4250,7 +4271,7 @@
     if (ev.target.id === 'renameInput' || ev.target.id === 'friendInput') ev.target.nextElementSibling.click();
   });
   // ───── + 버튼: 이름으로 친구 부르기 ─────
-  const party = { slot: $('partySlot'), add: $('partyAdd'), tag: $('partyTag'), name: $('partyName'), leave: $('partyLeave'), tabs: $('partyTabs'),
+  const party = { slot: $('partySlot'), add: $('partyAdd'), tag: $('partyTag'), name: $('partyName'), title: $('partyTitleTag'), leave: $('partyLeave'), tabs: $('partyTabs'),
     overlay: $('partyOverlay'), form: $('partyForm'), input: $('partyInput'), msg: $('partyMsg'), list: $('partyList'), go: $('partyGo') };
   function closePopups() { for (const el of [party.overlay, nameUi.overlay, ui.panel, ui.menu]) el.hidden = true; }
   const showPeople = (people) => party.list.replaceChildren(...people.map((p) => personRow(p, [p.friend === false ? ['ask', '친구 요청'] : ['call', '부르기']])));
@@ -4534,7 +4555,7 @@
       card.setAttribute('aria-disabled', String(locked));
       card.innerHTML = `
         <span class="avatar">${h.name[0]}</span>
-        <span class="card-name">${h.name}<span class="chip">${r.name}</span><span class="card-trophy">트로피 ${heroTrophies(h)}</span>${evoLevel(h) > 1 ? `<span class="card-evo">진화 ${evoLevel(h)}단계</span>` : ''}</span>
+        <span class="card-name">${h.name}<span class="chip">${r.name}</span>${titleTag(h)}<span class="card-trophy">트로피 ${heroTrophies(h)}</span>${evoLevel(h) > 1 ? `<span class="card-evo">진화 ${evoLevel(h)}단계</span>` : ''}</span>
         <span class="card-tags">${h.tags}</span>
         <span class="card-stats">체력 ${h.hp.toLocaleString()} · 피해 ${dps.toLocaleString()} · 사거리 ${h.atk.range}</span>
         ${h.atk.combo ? `<span class="card-combo">▶ 연속 공격 — ${h.atk.combo.map((c, i) => `${i + 1}타 ${c}`).join(' → ')}</span>` : ''}
@@ -4905,6 +4926,12 @@
     ctx.strokeText(label, cx, y - 6);
     ctx.fillStyle = e.team === 0 ? '#bfdbfe' : '#fecaca';
     ctx.fillText(label, cx, y - 6);
+    const title = e.isTurret || e.isClone ? 0 : e === player ? titleLevel(e.hero) : e.nick && Net.friend ? Net.friend.title : 0;
+    if (title) {
+      ctx.font = '900 12px system-ui, sans-serif'; ctx.fillStyle = TITLES[title].color;
+      const ty = y - (e.evo > 1 ? 33 : 21);
+      ctx.strokeText(TITLES[title].name, cx, ty); ctx.fillText(TITLES[title].name, cx, ty);
+    }
     if (e.evo > 1 && !e.isTurret) {
       // 진화 단계 별
       const n = e.evo - 1, gap = 9, x0 = cx - ((n - 1) * gap) / 2;
