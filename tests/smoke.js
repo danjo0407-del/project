@@ -8,7 +8,7 @@ try{for(const n of N){const r=await call('register',{name:n,save});must('registe
 const [a,b]=P;await call('add',{uid:a.uid,key:a.key,code:b.uid});await call('accept',{uid:b.uid,key:b.key,code:a.uid});
 must('setpw',(await call('setpw',{uid:a.uid,key:a.key,password:'시험용1234'})).ok);must('lookup',(await call('lookup',{name:N[0]})).login===true);
 must('wrong pw',(await call('login',{name:N[0],password:'nope'})).error==='wrong_password');const l=await call('login',{name:N[0],password:'시험용1234'});must('login',l.uid===a.uid&&l.key===a.key);
-const sh=await call('shop',{uid:a.uid,key:a.key});must('shop '+(sh.open?(sh.test?'test':'OPEN'):'closed'),sh.items.length===2&&sh.bought.coin===0);must('no pay without order',(await call('pay',{uid:a.uid,key:a.key,orderId:'csa-'+'A'.repeat(20),paymentKey:'x',amount:2000})).error==='no_order');
+const g=await Promise.all(['box','coin','sp'].map(pick=>call('daily',{uid:a.uid,key:a.key,pick})));must('one gift a day',g.every(x=>x.ready===false&&x.gift.pick===g[0].gift.pick)&&!(await call('load',{uid:a.uid,key:a.key})).giftReady);
 let url=REMOTE;if(!url){await new Promise(r=>server.listen(0,r));url='ws://127.0.0.1:'+server.address().port+'/ws'}
 const id='SMQKETESTAAA';const conn=(me,peer)=>new Promise((ok,no)=>{const w=new WebSocket(url);const q=[];w.q=q;w.on('error',no);w.on('unexpected-response',(_,r)=>no(new Error('http '+r.statusCode)));w.on('close',c=>q.push('close'+c));w.on('message',m=>{m=m.toString();if(m[0]==='p')w.send('q'+m.slice(1));q.push(m)});w.on('open',()=>{w.send(JSON.stringify({uid:me.uid,key:me.key,id,peer:peer.uid}));ok(w)})});
 const wait=async(f,ms)=>{const t=Date.now();while(!f()){if(Date.now()-t>ms)return false;await new Promise(r=>setTimeout(r,5))}return true};
@@ -18,6 +18,6 @@ must('paired, tries '+tries,paired);const t=[];for(let i=0;i<30;i++){const s=per
 t.sort((x,y)=>x-y);console.log('ok relay round trip ms (two hops) median',t[15].toFixed(0),'max',t[29].toFixed(0));
 const X=await conn({uid:a.uid,key:'wrong'},b);must('stranger refused',await wait(()=>X.q.some(m=>m==='close4000'),8000));A.close();B.close();
 }catch(e){bad=e;console.log('FAIL',e.message)}
-const ids=P.map(p=>p.uid),keys=[...ids.flatMap(u=>[...'usfr'].map(t=>'csa:'+t+':'+u).concat(['add','inv','find','setpw','settle'].map(l=>'csa:l:'+l+':'+u))),...N.flatMap(n=>['csa:n:'+n,'csa:w:'+n])];
+const ids=P.map(p=>p.uid),keys=[...ids.flatMap(u=>[...'usfr'].map(t=>'csa:'+t+':'+u).concat(['add','inv','find','setpw'].map(l=>'csa:l:'+l+':'+u))),...N.flatMap(n=>['csa:n:'+n,'csa:w:'+n])];
 if(keys.length)await redis([['DEL',...keys]]);const [left]=await redis([['EXISTS',...keys]]);console.log('cleanup left',left);
 process.exit(bad||left?1:0)})();
