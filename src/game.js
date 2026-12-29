@@ -271,6 +271,7 @@
     v: 1, updatedAt: 0, trophies: {}, best: 0, games: 0, wins: 0, losses: 0, draws: 0, kills: 0,
     arenaBest: 0, arenaClears: 0, bestScore: 0, hero: 'luna', mode: 'arena', muted: false, streak: 0, bestStreak: 0,
     map: 'random', ffaGames: 0, ffaWins: 0, coins: 0, sp: 0, evo: {}, coinsEarned: 0, trophyRewardAt: 0, rewardFix: 1, skins: {}, skin: {}, titles: {},
+    freePick: '', // 처음에 무료로 고른 캐릭터
     giftId: '', // 이 기록에 넣은 마지막 하루 선물 (계정:날짜)
   });
   let save = freshSave();
@@ -303,7 +304,10 @@
     Store.commit();
     return true;
   }
-  const isUnlocked = (h) => save.best >= unlockAt(h.id);
+  const isUnlocked = (h) => save.best >= unlockAt(h.id) || save.freePick === h.id;
+  // 처음에 무료로 한 명 고를 수 있는 캐릭터: 신화·전설은 트로피로 얻는 목표로 남겨 둠
+  const canPick = (h) => h.rarity !== 'mythic' && h.rarity !== 'legend';
+  const pickable = () => (save.freePick ? [] : HEROES.filter((h) => canPick(h) && !isUnlocked(h)));
 
   function sanitizeSave(raw) {
     const s = freshSave();
@@ -352,6 +356,7 @@
     }
     s.coins = Math.min(s.coins, 9999999); s.sp = Math.min(s.sp, 9999999);
     if (!/^[A-Z0-9]{0,8}:[\d-]{10}$/.test(s.giftId)) s.giftId = '';
+    if (!heroById(s.freePick) || !canPick(heroById(s.freePick))) s.freePick = '';
     if (!heroById(s.hero)) s.hero = 'luna';
     if (!MODES.some((m) => m.id === s.mode)) s.mode = 'arena';
     if (!mapById(s.map) || mapById(s.map).hidden) s.map = 'random';
@@ -516,7 +521,7 @@
       Shop.apply();
       updateSaveStatus(); renderProfile();
       if (this.again || (acc.dirty && this.edits !== edits)) this.timer = setTimeout(() => this.sync(), 300);
-      suggestPassword();
+      suggest();
     },
     async waitIdle() { while (this.busy) await new Promise((r) => setTimeout(r, 100)); },
     async rename(name) {
@@ -2964,7 +2969,7 @@
     save.coins += rw.coin; save.sp += rw.sp; save.coinsEarned += rw.coin;
     const tr = claimTrophyRewards();
     Store.commit();
-    const newly = HEROES.filter((x) => unlockAt(x.id) > bestBefore && unlockAt(x.id) <= save.best);
+    const newly = HEROES.filter((x) => unlockAt(x.id) > bestBefore && unlockAt(x.id) <= save.best && x.id !== save.freePick);
     ui.resultTrophy.textContent = (title > titleBefore ? `칭호 획득! ${h.name} — ${TITLES[title].name}\n` : '')
       + `트로피 ${d >= 0 ? '+' : ''}${d}   ${h.name} ${before + d} · 총 ${totalTrophies()}`
       + (breakdown ? `\n${breakdown}` : '')
@@ -3699,7 +3704,7 @@
     document.body.classList.add('in-lobby');
     ui.hero.textContent = '-';
     Music.play('menu');
-    setTimeout(suggestPassword, 600);
+    setTimeout(() => { if (!Online.enabled || Online.hasPw !== null) suggest(); }, 600);
     setTimeout(() => Shop.apply(), 0);
     generateMap(Date.now() & 0xffff);
     setShowcase(currentHero());
@@ -3861,6 +3866,44 @@
       <p class="panel-note">선물은 하루에 하나, 밤 12시(한국 시간)에 새로 열려요.</p>`;
   }
 
+  // ───── 처음에 무료 캐릭터 한 명 고르기 ─────
+  let pickView = '';
+  function openPick() { pickView = ''; openPanel('pick'); }
+  function renderPickPanel() {
+    const list = pickable().sort((a, b) => unlockAt(a.id) - unlockAt(b.id));
+    if (!list.length) { closePanel(); return; } // 다른 기기에서 이미 고름
+    ui.panelBody.innerHTML = `
+      <div class="pick-bar"></div>
+      <div class="skin-grid pick-grid">${list.map((h) => `<button type="button" class="pick-card" data-pick="${h.id}" aria-pressed="false" style="--sb:${h.color};--rc:${rarityOf(h.rarity).color}">
+        <span class="skin-swatch" data-thumb="${h.id}"><i></i></span><b>${h.name}</b><span class="pick-rarity">${rarityOf(h.rarity).name}</span><small>${h.tags}</small></button>`).join('')}</div>`;
+    selectPick(pickView);
+    if (!R3 || !R3.skinThumb) return;
+    const slots = [...ui.panelBody.querySelectorAll('[data-thumb]')];
+    const fill = () => {
+      const el = slots.shift();
+      if (!el || !el.isConnected) return;
+      const url = R3.skinThumb(heroById(el.dataset.thumb), 'base');
+      if (url) { el.classList.add('has-thumb'); el.innerHTML = `<img alt="" src="${url}">`; }
+      requestAnimationFrame(fill);
+    };
+    requestAnimationFrame(fill);
+  }
+  function selectPick(id) {
+    pickView = id;
+    const sel = id && heroById(id);
+    for (const b of ui.panelBody.querySelectorAll('[data-pick]')) { const on = b.dataset.pick === id; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+    ui.panelBody.querySelector('.pick-bar').innerHTML = `<p>${sel ? `<b>${sel.name}</b> — ${sel.tags}<br>★ ${sel.sup.name}: ${sel.sup.desc}` : '마음에 드는 캐릭터를 한 명 골라요. 바로 쓸 수 있어요! 한 번 정하면 바꿀 수 없어요.'}</p>
+      <button type="button" id="pickGo" ${sel ? '' : 'disabled'}>${sel ? `${sel.name} 데려오기` : '골라 주세요'}</button>`;
+  }
+  function takePick() {
+    const h = pickable().find((x) => x.id === pickView);
+    if (!h) return;
+    save.freePick = save.hero = h.id;
+    Store.commit(); SFX.round(); closePanel();
+    setShowcase(h); renderLobby();
+    toast(`${h.name}, 이제 내 캐릭터예요!`);
+  }
+
   function openPanel(kind) { panelKind = kind; ui.panel.hidden = false; renderPanel(); }
   function closePanel() { ui.panel.hidden = true; panelKind = null; }
   const encodeSave = () => 'CSA1.' + btoa(unescape(encodeURIComponent(JSON.stringify(save))));
@@ -3947,6 +3990,7 @@
     if (panelKind === 'skin') { ui.panelTitle.textContent = '스킨'; renderSkinPanel(); return; }
     if (panelKind === 'evo') { ui.panelTitle.textContent = '캐릭터 진화'; renderEvoPanel(); return; }
     if (panelKind === 'full') { ui.panelTitle.textContent = '가로 전체화면'; renderFullPanel(); return; }
+    if (panelKind === 'pick') { ui.panelTitle.textContent = '무료 캐릭터 고르기'; renderPickPanel(); return; }
     if (panelKind === 'shop') { ui.panelTitle.textContent = '무료 상점'; renderShopPanel(); return; }
     if (panelKind === 'map') {
       ui.panelTitle.textContent = '맵 고르기';
@@ -3961,7 +4005,7 @@
       const total = totalTrophies(), best = save.best;
       const next = ROAD.find((r) => r.at > best);
       const rows = ROAD.filter((r) => r.at > 0).map((r) => {
-        const h = heroById(r.hero), rr = rarityOf(h.rarity), got = best >= r.at;
+        const h = heroById(r.hero), rr = rarityOf(h.rarity), got = best >= r.at || save.freePick === r.hero;
         const pct = got ? 100 : Math.min(100, (best / r.at) * 100);
         return `<li class="road-row${got ? ' got' : ''}" style="--hc:${h.color};--rc:${rr.color}">
           <span class="road-at">${r.at}</span>
@@ -3976,7 +4020,7 @@
           <div><span>최고 기록</span><strong>${best}</strong></div>
           <div><span>다음 보상</span><strong>${next ? `${heroById(next.hero).name} · ${next.at}` : '모두 해금!'}</strong></div>
         </div>
-        <p class="panel-note">기본 캐릭터는 루나, 볼트, 미로예요. 해금은 최고 기록 기준이라 트로피를 잃어도 다시 잠기지 않아요.</p>
+        <p class="panel-note">기본 캐릭터는 루나, 볼트, 미로이고, 처음에 한 명을 무료로 더 골라요. 해금은 최고 기록 기준이라 트로피를 잃어도 다시 잠기지 않아요.</p>
         ${(() => {
           const nextM = save.trophyRewardAt + TROPHY_STEP, list = [];
           for (let m = nextM; list.length < 4; m += TROPHY_STEP) list.push(m);
@@ -4034,6 +4078,9 @@
       renderLobby();
       return;
     }
+    const pk = ev.target.closest('button[data-pick]');
+    if (pk) { selectPick(pk.dataset.pick); return; }
+    if (ev.target.closest('#pickGo')) { takePick(); return; }
     const gift = ev.target.closest('button[data-gift]');
     if (gift) { Shop.call('daily', { pick: gift.dataset.gift }); renderPanel(); return; }
     const sh = ev.target.closest('button[data-skinhero]');
@@ -4141,6 +4188,16 @@
     if (!isTouch) nameUi.input.focus({ preventScroll: true });
   }
   // 비밀번호가 없는 계정이면 로비에서 한 번만 권함
+  // 처음 시작할 때 무료 캐릭터를 고르게 함 (기기마다 한 번만 저절로 열고, 나중에는 캐릭터 선택 화면의 버튼으로)
+  const PICK_ASKED = 'choice-shooting-arena-pick-asked';
+  function suggestPick() {
+    if (!Online.acc.name || state !== 'menu' || Net.role || Net.incoming || !pickable().length) return false;
+    if (['nameOverlay', 'netOverlay', 'partyOverlay', 'panelOverlay', 'resultOverlay', 'menuOverlay'].some((id) => !$(id).hidden)) return false;
+    try { if (localStorage.getItem(PICK_ASKED)) return false; localStorage.setItem(PICK_ASKED, '1'); } catch (_) { return false; }
+    openPick();
+    return true;
+  }
+  const suggest = () => { if (!suggestPick()) suggestPassword(); };
   function suggestPassword() {
     if (Online.hasPw !== false || !Online.acc.uid || !save.games || state !== 'menu' || Net.role || Net.incoming) return;
     if (['nameOverlay', 'netOverlay', 'partyOverlay', 'panelOverlay', 'resultOverlay'].some((id) => $(id) && !$(id).hidden)) return;
@@ -4152,7 +4209,7 @@
   const closeNameDialog = () => { nameUi.overlay.hidden = true; nameUi.input.blur(); nameUi.input.value = ''; renderProfile(); };
   nameUi.swap.addEventListener('click', () => {
     if (nameUi.go.disabled) return;
-    if (nameMode === 'login') { startNew(loginName); closeNameDialog(); } else openNameDialog(NAME_DIALOGS[nameMode].to);
+    if (nameMode === 'login') { startNew(loginName); closeNameDialog(); suggestPick(); } else openNameDialog(NAME_DIALOGS[nameMode].to);
   });
   nameUi.cancel.addEventListener('click', closeNameDialog);
   nameUi.form.addEventListener('submit', async (ev) => {
@@ -4178,6 +4235,7 @@
         startNew(v);
       }
       closeNameDialog();
+      if (kind !== 'setpw') suggestPick();
       if (kind === 'setpw') toast('비밀번호를 정했어요. 이제 이름과 비밀번호로 어디서나 들어올 수 있어요.');
     } catch (e) { nameUi.msg.textContent = kind === 'setpw' && e.message === 'name_taken' ? '같은 이름에 먼저 비밀번호를 건 사람이 있어요. [친구]에서 이름을 바꾼 뒤 다시 해 주세요.' : Online.errorText(e); }
     nameUi.go.disabled = false;
@@ -4505,6 +4563,7 @@
   $('skinButton').addEventListener('click', () => { skinView = currentHero().id; openPanel('skin'); });
   $('walletPill').addEventListener('click', () => { evoView = currentHero().id; openPanel('evo'); });
   $('shopButton').addEventListener('click', () => Shop.open());
+  $('pickButton').addEventListener('click', () => { ui.menu.hidden = true; openPick(); });
   ui.mapButton.addEventListener('click', () => openPanel('map'));
   ui.recordButton.addEventListener('click', () => openPanel('record'));
   ui.panelClose.addEventListener('click', closePanel);
@@ -4525,6 +4584,7 @@
   }
 
   function renderGrid() {
+    $('pickButton').hidden = !pickable().length;
     const q = ui.search.value.trim().toLowerCase();
     const list = HEROES.filter((h) => {
       if (selectedRarity !== 'all' && h.rarity !== selectedRarity) return false;

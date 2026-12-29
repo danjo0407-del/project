@@ -809,3 +809,16 @@ input, textarea { user-select: text; -webkit-user-select: text; }
   .lobby-links { gap: 5px; }
   .lobby-links button { min-height: 32px; padding-top: 2px; padding-bottom: 2px; }
 }
+
+/* 처음에 무료 캐릭터 고르기 */
+.pick-button { min-height: 40px; padding: 6px 14px; border: 0; border-radius: 12px; font-weight: 900; font-size: 14px; background: #4ade80; color: #052e16; cursor: pointer; }
+.pick-button[hidden] { display: none; }
+.pick-bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 12px; padding: 0 0 10px; background: #111b2e; }
+.pick-bar p { flex: 1; margin: 0 !important; font-size: 14px; line-height: 1.45; word-break: keep-all; min-height: 41px; }
+.pick-bar button { flex: none; min-height: 46px; padding: 6px 16px; border: 0; border-radius: 12px; font-size: 16px; font-weight: 900; background: #4ade80; color: #052e16; cursor: pointer; }
+.pick-bar button:disabled { opacity: 0.45; cursor: not-allowed; }
+.pick-card { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px; border-radius: 14px; border: 2px solid transparent; background: rgba(255, 255, 255, 0.06); color: #fff; cursor: pointer; }
+.pick-card.on { border-color: #4ade80; background: rgba(74, 222, 128, 0.16); }
+.pick-card b { font-size: 15px; }
+.pick-card small { font-size: 11px; opacity: 0.8; word-break: keep-all; }
+.pick-rarity { padding: 0 8px; border-radius: 99px; font-size: 11px; font-weight: 800; background: var(--rc); color: #0b1320; }
