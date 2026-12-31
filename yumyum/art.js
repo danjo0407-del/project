@@ -107,10 +107,32 @@ const HATS = [
   { name: '임금님', need: 1500, draw(c) { shape(c, '#ffd24a', c => { c.moveTo(-34, 4); c.lineTo(-40, -36); c.lineTo(-17, -20); c.lineTo(0, -46); c.lineTo(17, -20); c.lineTo(40, -36); c.lineTo(34, 4); c.quadraticCurveTo(0, 12, -34, 4); }, 4); shape(c, '#ef4d5a', oval(0, -8, 6), 3); } },
 ];
 
+// 손그림 얼굴: 받은 그림의 좌표를 그대로 옮겨 놓고 통째로 줄여서 그린다
+function doodleFace(c, o) {
+  const m = o.mouth || 0, K = '#15100c', LINE = 25;
+  c.save(); c.translate(0, -30); c.scale(.18, .18); c.translate(-920, -343);
+  for (const [x, rx, ry, rot] of [[797, 74, 53, -.5], [1043, 91, 63, -.42]]) {
+    if (o.sleep || o.happy) curve(c, K, LINE, c => { const k = o.sleep ? 50 : -60; c.moveTo(x - 65, 343); c.quadraticCurveTo(x, 343 + k, x + 65, 343); });
+    else shape(c, K, oval(x, 343, rx, o.blink ? 13 : ry, rot), 0);
+  }
+  c.translate(905, 540); c.scale(1 + m * .12, 1 + m * .28); c.translate(-905, -540); // 먹을 때 입이 더 커진다
+  const mouth = c => { c.moveTo(768, 535); c.quadraticCurveTo(850, 556, 910, 550); c.bezierCurveTo(990, 544, 1015, 552, 1034, 585); c.bezierCurveTo(1062, 640, 1040, 700, 1003, 745); c.quadraticCurveTo(980, 776, 945, 772); c.bezierCurveTo(850, 762, 800, 752, 775, 705); c.bezierCurveTo(745, 645, 760, 590, 768, 535); };
+  shape(c, '#ffd592', mouth, 0);
+  if (m > .15) { c.save(); c.beginPath(); mouth(c); c.clip(); shape(c, '#8f2f35', oval(905, 790, 165, 190 * Math.min(1, m)), 0); shape(c, '#ff8d92', oval(905, 800, 90, 80 * Math.min(1, m)), 0); c.restore(); }
+  curve(c, K, LINE, mouth);
+  curve(c, K, LINE, c => {
+    c.moveTo(697, 468); c.bezierCurveTo(745, 470, 772, 490, 768, 535);
+    c.moveTo(748, 635); c.bezierCurveTo(715, 710, 680, 770, 622, 782);
+    c.moveTo(1036, 572); c.bezierCurveTo(1070, 525, 1105, 512, 1160, 514);
+    c.moveTo(1050, 658); c.bezierCurveTo(1100, 680, 1155, 680, 1168, 715);
+  });
+  c.restore();
+}
+
 // 햄찌. r=몸 반지름, o: fx,fy 보는 방향 / walk 걸음 / mouth 0~1 / puff 볼 / sleep / hot / fat / hat
 function drawHamster(c, x, y, r, o) {
   const s = r / 80, fx = (o.fx || 0) * 13, fy = (o.fy || 0) * 7, w = Math.sin(o.walk || 0), puff = o.puff || 0, fat = o.fat || 0;
-  const fur = o.hot ? '#ff8465' : '#f7bb6c', dark = o.hot ? '#e9604a' : '#e39b48';
+  const fur = o.hot ? '#ff8465' : '#e8953a', dark = o.hot ? '#e9604a' : '#bd6c20';
   c.save(); c.translate(x, y); c.scale(s, s);
   c.rotate(w * .05); c.scale(1 + Math.abs(w) * .03 + (o.sq || 0), 1 - Math.abs(w) * .03 - (o.sq || 0));
   for (const d of [-1, 1]) shape(c, '#ffb9a8', oval(d * 34, 76 - Math.max(0, d * w) * 13, 18, 11), 5);
@@ -120,27 +142,17 @@ function drawHamster(c, x, y, r, o) {
   const body = c => { c.moveTo(0, -78); c.bezierCurveTo(58, -78, bw - 4, -34, bw, 18); c.bezierCurveTo(bw + 4, 66, 48, 80, 0, 80); c.bezierCurveTo(-48, 80, -bw - 4, 66, -bw, 18); c.bezierCurveTo(-bw + 4, -34, -58, -78, 0, -78); };
   shape(c, fur, body, 0);
   c.save(); c.beginPath(); body(c); c.clip();
-  shape(c, '#fff8ec', oval(fx * .8, 62, 58 + fat * 8, 44), 0);
+  shape(c, '#fff8ec', oval(fx * .8, 86, 50 + fat * 8, 32), 0);
   shape(c, dark, c => { c.moveTo(fx - 15, -90); c.lineTo(fx + 15, -90); c.quadraticCurveTo(fx + 9, -44, fx, -40 + fy); c.quadraticCurveTo(fx - 9, -44, fx - 15, -90); }, 0);
   c.restore();
   curve(c, INK, 5, body);
   c.save(); c.translate(fx, fy);
   // 볼주머니
-  for (const d of [-1, 1]) shape(c, '#fff8ec', oval(d * (28 + puff * 10), 14, 29 + puff * 15, 24 + puff * 9), 0);
-  shape(c, '#fff8ec', oval(0, 4, 22, 22), 0);
-  if (puff > .1) for (const d of [-1, 1]) curve(c, '#e9c9a4', 4, c => c.ellipse(d * (28 + puff * 10), 14, 29 + puff * 15, 24 + puff * 9, 0, d > 0 ? -.9 : Math.PI - .9, d > 0 ? .9 : Math.PI + .9));
-  for (const d of [-1, 1]) {
-    shape(c, '#ff9a94aa', oval(d * (50 + puff * 6), 14, 12, 8), 0);
-    if (o.sleep || o.happy) curve(c, INK, 6, c => { const k = o.sleep ? 8 : -9; c.moveTo(d * 36 - 10, -7); c.quadraticCurveTo(d * 36, -7 + k, d * 36 + 10, -7); });
-    else if (o.blink) curve(c, INK, 6, c => { c.moveTo(d * 36 - 9, -6); c.lineTo(d * 36 + 9, -6); });
-    else { shape(c, INK, oval(d * 36, -8, 10, 12.5), 0); shape(c, '#fff', oval(d * 36 - 3, -13, 4.5), 0); shape(c, '#fff', oval(d * 36 + 4, -3, 2), 0); }
-  }
-  const m = o.mouth || 0;
-  if (m > .08) { shape(c, '#9b3038', oval(0, 17 + m * 10, 9 + m * 17, 4 + m * 19), 5); shape(c, '#ff8d92', oval(0, 23 + m * 18, 5 + m * 9, 2 + m * 7), 0); shape(c, '#fff', box(-7, 11, 14, 5 + m * 7, 3), 3); }
-  else curve(c, INK, 4.5, c => { c.moveTo(-11, 9); c.quadraticCurveTo(-6, 18, 0, 9); c.quadraticCurveTo(6, 18, 11, 9); });
-  shape(c, '#ee7f7f', oval(0, 3, 6.5, 4.5), 0);
+  if (puff > .1) for (const d of [-1, 1]) shape(c, o.hot ? '#ffa184' : '#f6b45f', oval(d * (28 + puff * 10), 14, 29 + puff * 15, 24 + puff * 9), 0);
+  if (puff > .1) for (const d of [-1, 1]) curve(c, dark, 4, c => c.ellipse(d * (28 + puff * 10), 14, 29 + puff * 15, 24 + puff * 9, 0, d > 0 ? -.9 : Math.PI - .9, d > 0 ? .9 : Math.PI + .9));
+  doodleFace(c, o);
   c.restore();
-  for (const d of [-1, 1]) shape(c, '#ffc9b8', oval(d * 25 + fx * .6, 47 + (m > .1 ? -8 : 0) + w * d * 4, 11, 9), 5);
+  for (const d of [-1, 1]) shape(c, '#ffc9b8', oval(d * 60 + fx * .3, 55 + w * d * 4, 11, 9), 5);
   c.save(); c.translate(fx * .6, -70 + fy * .5); HATS[o.hat || 0].draw(c); c.restore();
   c.restore();
 }
