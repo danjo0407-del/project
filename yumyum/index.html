@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>냠냠 햄찌</title>
-<meta name="claude:search" content="배고픈 햄스터를 움직여 음식을 먹고 점점 커지는 귀여운 2D 게임. 블루베리와 딸기에서 시작해 도넛, 푸딩, 햄버거, 피자, 거대한 케이크까지 먹습니다. 꿀벌과 고추를 피하고 후루룩 빨아들이기를 쓰며, 음식 도감과 모자를 모읍니다. 민트색 체크 피크닉 매트 위의 말랑한 그림체이고 키보드, 마우스, 터치로 합니다. Cute hamster eating and growing arcade game.">
+<meta name="claude:search" content="배고픈 진저브레드 쿠키를 움직여 음식을 먹고 점점 커지는 귀여운 2D 게임. 블루베리와 딸기에서 시작해 도넛, 푸딩, 햄버거, 피자, 거대한 케이크까지 먹습니다. 쫓아오는 꿀벌은 주먹으로 때려 날리고 꿀을 얻으며, 고추를 피하고 후루룩 빨아들이기를 쓰고, 음식 도감과 모자를 모읍니다. 민트색 체크 피크닉 매트 위의 말랑한 그림체이고 키보드, 마우스, 터치로 합니다. Cute gingerbread cookie character eating and growing arcade game.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
 <style>
@@ -29,6 +29,7 @@ button:focus-visible{outline:4px solid #2f7fd8;outline-offset:3px}
 #time.low{color:var(--red)}
 #score{font-size:17px}
 #btns{display:flex;gap:8px}
+#punch{position:fixed;right:calc(max(20px,4vw) + 116px);bottom:28px;width:88px;height:88px;padding:0;font-size:22px;background:#e8953a;touch-action:none}
 #suck{position:fixed;right:max(20px,4vw);bottom:28px;width:104px;height:104px;padding:0;font-size:22px;background:var(--butter);overflow:hidden;touch-action:none}
 #suck i{position:absolute;inset:0;background:#5a322655;transform-origin:top;transform:scaleY(0)}
 #suck span{position:relative}
@@ -50,7 +51,7 @@ h1{margin:0;font-weight:400;font-size:clamp(56px,13vmin,112px);line-height:1;col
 .grid .no canvas{filter:brightness(0);opacity:.2}
 .grid button.on{border-color:var(--red);background:#fff}
 @media(max-width:480px){#score{font-size:15px}#time{font-size:27px}.pill{padding:5px 9px}#grow{width:38vw}#btns{flex-direction:column}}
-@media(max-height:480px){h1{font-size:52px}#nap{display:none}.card{padding:14px 20px}#suck{width:88px;height:88px;bottom:16px}}
+@media(max-height:480px){h1{font-size:52px}#nap{display:none}.card{padding:14px 20px}#suck{width:88px;height:88px;bottom:16px}#punch{right:calc(max(20px,4vw) + 100px);bottom:16px}}
 </style>
 </head>
 <body>
@@ -64,12 +65,13 @@ h1{margin:0;font-weight:400;font-size:clamp(56px,13vmin,112px);line-height:1;col
     <button id="pause" aria-label="잠깐 멈추기"><svg width="22" height="22" viewBox="0 0 22 22" stroke="currentColor" stroke-width="5" stroke-linecap="round"><path d="M6 4v14M16 4v14"/></svg></button>
   </div>
 </div>
+<button id="punch" hidden aria-label="벌 때리기">퍽!</button>
 <button id="suck" hidden aria-label="후루룩 빨아들이기"><i id="cool"></i><span>후루룩!</span></button>
 
 <section class="screen" id="title">
   <h1>냠냠 햄찌</h1>
   <div>
-    <p>작은 음식부터 냠냠 먹고 쑥쑥 커지세요. 화면을 끌거나 마우스, 방향키로 움직이고 스페이스나 클릭으로 후루룩!</p>
+    <p>작은 음식부터 냠냠 먹고 쑥쑥 커지세요. 벌이 쫓아오면 퍽 때려서 꿀을 얻어요. 컴퓨터는 마우스나 방향키로 움직이고 클릭이나 X키로 때리기, 스페이스로 후루룩! 휴대폰은 화면을 끌고 버튼을 눌러요.</p>
     <div class="row"><button class="big" id="start">먹으러 가기</button><button id="bookBtn">도감과 모자</button></div>
   </div>
 </section>

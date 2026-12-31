@@ -91,12 +91,22 @@ const CHILI = { name: '매운 고추', r: 1, crumb: '#ff5a36', draw(c) {
   shape(c, INK, oval(-12, 2, 7, 9), 0); shape(c, INK, oval(32, 0, 7, 9), 0);
   curve(c, INK, 6, c => { c.moveTo(-26, -18); c.lineTo(-6, -10); c.moveTo(46, -20); c.lineTo(26, -11); }); curve(c, INK, 5, c => { c.moveTo(2, 20); c.quadraticCurveTo(10, 12, 18, 19); }); } };
 
-for (const f of [...FOODS, STAR, CHILI]) {
+const HONEY = { name: '꿀단지', r: 1, crumb: '#ffbf2e', draw(c) {
+  shape(c, '#e58a3c', c => { c.moveTo(-56, -48); c.bezierCurveTo(-104, -10, -92, 84, -40, 84); c.lineTo(40, 84); c.bezierCurveTo(92, 84, 104, -10, 56, -48); c.closePath(); });
+  shape(c, '#ffc934', c => { c.moveTo(-64, -66); c.quadraticCurveTo(0, -92, 64, -66); c.lineTo(66, -30); c.quadraticCurveTo(52, -6, 40, -30); c.quadraticCurveTo(24, 14, 6, -24); c.quadraticCurveTo(-10, -4, -24, -26); c.quadraticCurveTo(-46, 2, -66, -30); c.closePath(); });
+  shine(c, -34, -58, 14, 6); face(c, 0, 28, 1.15); } };
+
+for (const f of [...FOODS, STAR, CHILI, HONEY]) {
   const k = f.img = document.createElement('canvas'); k.width = k.height = 320;
   const c = k.getContext('2d'); c.translate(160, 166); c.scale(1.36, 1.36); f.draw(c);
+  // 한 입, 두 입 베어 문 모양
+  f.bites = [k]; [[[78, -70, 40], [98, -18, 36], [36, -100, 34]], [[70, 40, 44], [30, -10, 44], [-6, -72, 42], [84, 92, 40]]].forEach(cuts => {
+    const n = document.createElement('canvas'); n.width = n.height = 320; const b = n.getContext('2d'); b.drawImage(f.bites[f.bites.length - 1], 0, 0);
+    b.translate(160, 166); b.scale(1.36, 1.36); b.globalCompositeOperation = 'destination-out'; for (const [x, y, r] of cuts) { b.beginPath(); b.arc(x, y, r, 0, TAU); b.fill(); } f.bites.push(n);
+  });
 }
 // r은 음식의 실제 반지름
-const drawFood = (c, f, x, y, r) => c.drawImage(f.img, x - r * 1.18, y - r * 1.22, r * 2.36, r * 2.36);
+const drawFood = (c, f, x, y, r, bite = 0) => c.drawImage(f.bites[bite], x - r * 1.18, y - r * 1.22, r * 2.36, r * 2.36);
 
 const HATS = [
   { name: '맨머리', need: 0, draw() {} },
@@ -110,7 +120,7 @@ const HATS = [
 // 손그림 얼굴: 받은 그림의 좌표를 그대로 옮겨 놓고 통째로 줄여서 그린다
 function doodleFace(c, o) {
   const m = o.mouth || 0, K = '#15100c', LINE = 25;
-  c.save(); c.translate(0, -30); c.scale(.18, .18); c.translate(-920, -343);
+  c.save(); c.translate(905, 500); c.scale(1.22, 1.22); c.translate(-905, -500); // 작은 화면에서도 보이게 얼굴만 조금 크게
   for (const [x, rx, ry, rot] of [[797, 74, 53, -.5], [1043, 91, 63, -.42]]) {
     if (o.sleep || o.happy) curve(c, K, LINE, c => { const k = o.sleep ? 50 : -60; c.moveTo(x - 65, 343); c.quadraticCurveTo(x, 343 + k, x + 65, 343); });
     else shape(c, K, oval(x, 343, rx, o.blink ? 13 : ry, rot), 0);
@@ -129,32 +139,47 @@ function doodleFace(c, o) {
   c.restore();
 }
 
-// 햄찌. r=몸 반지름, o: fx,fy 보는 방향 / walk 걸음 / mouth 0~1 / puff 볼 / sleep / hot / fat / hat
+// 쿠키 몸 윤곽 (받은 그림의 좌표)
+const COOKIE = [[545, 262], [830, 185], [1130, 75], [1260, 70], [1400, 90], [1490, 150], [1560, 290], [1690, 415], [1683, 620], [1672, 810], [1710, 900], [1712, 1160], [1760, 1240], [1850, 1330], [1855, 1460], [1810, 1530], [1690, 1590], [1630, 1630], [1480, 1630], [1430, 1580], [1400, 1450], [1320, 1355], [1080, 1340], [930, 1315], [830, 1315], [700, 1345], [620, 1410], [540, 1510], [460, 1565], [370, 1575], [290, 1545], [245, 1450], [210, 1310], [130, 1110], [115, 930], [125, 820], [165, 650], [215, 430], [290, 330], [400, 270]];
+function cookiePath(c) {
+  const n = COOKIE.length, mid = i => { const a = COOKIE[i % n], b = COOKIE[(i + 1) % n]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+  c.moveTo(...mid(n - 1)); for (let i = 0; i < n; i++) c.quadraticCurveTo(...COOKIE[i], ...mid(i)); c.closePath();
+}
+
+// 주인공 쿠키. r=몸 반지름, o: fx,fy 보는 방향 / walk 걸음 / mouth 0~1 / puff 볼 / sleep / hot / fat / hat
 function drawHamster(c, x, y, r, o) {
-  const s = r / 80, fx = (o.fx || 0) * 13, fy = (o.fy || 0) * 7, w = Math.sin(o.walk || 0), puff = o.puff || 0, fat = o.fat || 0;
-  const fur = o.hot ? '#ff8465' : '#e8953a', dark = o.hot ? '#e9604a' : '#bd6c20';
+  const s = r / 80, w = Math.sin(o.walk || 0), puff = o.puff || 0;
+  const edge = o.hot ? '#a02a12' : '#7d4300', dough = o.hot ? '#f0603a' : '#d07008';
   c.save(); c.translate(x, y); c.scale(s, s);
-  c.rotate(w * .05); c.scale(1 + Math.abs(w) * .03 + (o.sq || 0), 1 - Math.abs(w) * .03 - (o.sq || 0));
-  for (const d of [-1, 1]) shape(c, '#ffb9a8', oval(d * 34, 76 - Math.max(0, d * w) * 13, 18, 11), 5);
-  shape(c, fur, oval(-fx * 5.2, 52, 12), 5);
-  for (const d of [-1, 1]) { shape(c, dark, oval(d * 50 + fx * .3, -62 + fy * .3, 21), 5); shape(c, '#ffb9a8', oval(d * 50 + fx * .5, -59 + fy * .3, 11), 0); }
-  const bw = 82 + fat * 10;
-  const body = c => { c.moveTo(0, -78); c.bezierCurveTo(58, -78, bw - 4, -34, bw, 18); c.bezierCurveTo(bw + 4, 66, 48, 80, 0, 80); c.bezierCurveTo(-48, 80, -bw - 4, 66, -bw, 18); c.bezierCurveTo(-bw + 4, -34, -58, -78, 0, -78); };
-  shape(c, fur, body, 0);
-  c.save(); c.beginPath(); body(c); c.clip();
-  shape(c, '#fff8ec', oval(fx * .8, 86, 50 + fat * 8, 32), 0);
-  shape(c, dark, c => { c.moveTo(fx - 15, -90); c.lineTo(fx + 15, -90); c.quadraticCurveTo(fx + 9, -44, fx, -40 + fy); c.quadraticCurveTo(fx - 9, -44, fx - 15, -90); }, 0);
-  c.restore();
-  curve(c, INK, 5, body);
-  c.save(); c.translate(fx, fy);
-  // 볼주머니
-  if (puff > .1) for (const d of [-1, 1]) shape(c, o.hot ? '#ffa184' : '#f6b45f', oval(d * (28 + puff * 10), 14, 29 + puff * 15, 24 + puff * 9), 0);
-  if (puff > .1) for (const d of [-1, 1]) curve(c, dark, 4, c => c.ellipse(d * (28 + puff * 10), 14, 29 + puff * 15, 24 + puff * 9, 0, d > 0 ? -.9 : Math.PI - .9, d > 0 ? .9 : Math.PI + .9));
+  c.translate(0, 80); c.rotate(w * .09); c.scale(1 + Math.abs(w) * .03 + (o.sq || 0) + (o.fat || 0) * .08, 1 - Math.abs(w) * .03 - (o.sq || 0)); c.translate(0, -80); // 발을 딛고 뒤뚱뒤뚱
+  c.scale(.108, .108); c.translate(-975, -870);
+  c.beginPath(); cookiePath(c); c.fillStyle = dough; c.fill();
+  curve(c, edge, 82, cookiePath);
+  curve(c, edge, 82, c => { c.moveTo(512, 252); c.lineTo(486, 308); });
+  // 설탕 장식: 초록 팔 줄, 보라 단추, 흰 다리 줄무늬와 점
+  curve(c, '#62ee0a', 24, c => { c.moveTo(264, 762); c.quadraticCurveTo(268, 815, 290, 850); c.moveTo(1472, 714); c.lineTo(1487, 758); });
+  shape(c, '#df5cf5', oval(910, 934, 36, 31, -.4), 0);
+  shape(c, '#d352ea', c => { c.moveTo(874, 1118); c.quadraticCurveTo(910, 1128, 945, 1112); c.quadraticCurveTo(946, 1162, 905, 1163); c.quadraticCurveTo(874, 1158, 874, 1118); }, 0);
+  curve(c, '#f7f3ea', 24, c => {
+    c.moveTo(265, 1212); c.bezierCurveTo(335, 1215, 350, 1275, 420, 1278); c.bezierCurveTo(480, 1272, 500, 1305, 548, 1324);
+    c.moveTo(275, 1310); c.bezierCurveTo(320, 1340, 345, 1380, 395, 1370); c.bezierCurveTo(450, 1350, 480, 1350, 506, 1406);
+    c.moveTo(1420, 1314); c.bezierCurveTo(1480, 1300, 1480, 1240, 1676, 1177);
+    c.moveTo(1456, 1378); c.bezierCurveTo(1540, 1415, 1550, 1325, 1630, 1322); c.bezierCurveTo(1655, 1300, 1650, 1270, 1684, 1260);
+  });
+  for (const p of [[350, 1441], [427, 1462], [1660, 1412], [1573, 1478]]) shape(c, '#f7f3ea', oval(...p, 11), 0);
+  c.translate((o.fx || 0) * 85, (o.fy || 0) * 45);
+  if (puff > .1) for (const d of [-1, 1]) shape(c, o.hot ? '#ff8a62' : '#e88d2c', oval(905 + d * (230 + puff * 50), 640, (90 + puff * 90) * (1 + d * (o.chew || 0) * .35), (70 + puff * 75) * (1 + d * (o.chew || 0) * .35)), 0);
   doodleFace(c, o);
+  c.translate((o.fx || 0) * -85, (o.fy || 0) * -45);
+  c.translate(1010, 90); c.rotate(-.27); c.scale(9.3, 9.3); HATS[o.hat || 0].draw(c);
   c.restore();
-  for (const d of [-1, 1]) shape(c, '#ffc9b8', oval(d * 60 + fx * .3, 55 + w * d * 4, 11, 9), 5);
-  c.save(); c.translate(fx * .6, -70 + fy * .5); HATS[o.hat || 0].draw(c); c.restore();
-  c.restore();
+}
+
+// 쿠키 주먹: k는 0~1로 뻗은 정도
+function drawPunch(c, x, y, r, a, k) {
+  const L = r * (.5 + k * 1.9), X = x + Math.cos(a) * L, Y = y + Math.sin(a) * L, arm = c => { c.moveTo(x + Math.cos(a) * r * .5, y + Math.sin(a) * r * .5); c.lineTo(X, Y); };
+  curve(c, '#7d4300', r * .5, arm); shape(c, '#7d4300', oval(X, Y, r * .43), 0); curve(c, '#d07008', r * .3, arm); shape(c, '#d07008', oval(X, Y, r * .33), 0);
+  c.save(); c.translate(X, Y); c.rotate(a); curve(c, '#f7f3ea', r * .06, c => { for (const d of [-.42, -.6]) { c.moveTo(r * d, -r * .12); c.quadraticCurveTo(r * (d + .08), 0, r * d, r * .12); } }); c.restore();
 }
 
 function drawBee(c, x, y, r, t, flip, dizzy) {

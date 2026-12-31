@@ -33,6 +33,9 @@ const sfx = {
   suck() { tone(180, 900, .45, 'sawtooth', .06); tone(240, 1300, .45, 'sine', .15); },
   ouch() { tone(700, 200, .28, 'square', .09); },
   hot() { tone(300, 1200, .4, 'sawtooth', .08); },
+  bite() { tone(rand(210, 270), 90, .06, 'square', .06); },
+  swing() { tone(260, 520, .09, 'triangle', .14); },
+  punch() { tone(150, 45, .16, 'square', .22); tone(620, 1500, .3, 'sine', .12); },
   star() { for (let i = 0; i < 7; i++) tone(pitch(i + 3), pitch(i + 3), .16, 'sine', .2, ac && ac.currentTime + i * .05); },
   tick() { tone(900, 900, .05, 'sine', .15); },
   end() { [7, 5, 4, 2, 0].forEach((n, i) => tone(pitch(n), pitch(n), .35, 'triangle', .2, ac && ac.currentTime + i * .16)); },
@@ -60,7 +63,7 @@ const radius = () => { const i = S.lv - 1; return lerp(SIZES[i], SIZES[i + 1], i
 const targetZoom = () => (mode === 'title' ? 92 : lerp(36, 62, (S.lv - 1) / 7)) * base / S.r;
 const viewR = () => Math.hypot(W, H) / 2 / S.zoom;
 function reset(lv = 1) {
-  S = { lv, xp: 0, x: 0, y: 0, vx: 0, vy: 0, fx: 0, fy: 0, r: SIZES[lv - 1], zoom: 1, time: START_TIME, score: 0, count: 0, combo: 0, comboT: 0, bestCombo: 0, cool: 0, suck: 0, star: 0, hot: 0, safe: 0, puff: 0, mouth: 0, sq: 0, walk: 0, t: 0, shake: 0, foods: [], bees: [], bits: [], texts: [], fresh: [] };
+  S = { lv, xp: 0, x: 0, y: 0, vx: 0, vy: 0, fx: 0, fy: 0, r: SIZES[lv - 1], zoom: 1, time: START_TIME, score: 0, count: 0, combo: 0, comboT: 0, bestCombo: 0, cool: 0, suck: 0, star: 0, hot: 0, safe: 0, chew: 0, punch: 0, aim: 0, beeWait: 0, puff: 0, mouth: 0, sq: 0, walk: 0, t: 0, shake: 0, foods: [], bees: [], bits: [], texts: [], fresh: [] };
   S.r = radius(); S.zoom = targetZoom();
   for (let i = 0; i < 150; i++) spawn(true);
 }
@@ -84,11 +87,12 @@ function text(s, x, y, color = '#fff', size = 24) { S.texts.push({ s, x, y, colo
 function crumbs(x, y, color, n, power = 1) { for (let i = 0; i < (calm ? 3 : n); i++) { const a = rand(0, TAU), v = rand(1, 4) * S.r * power; S.bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, color, r: S.r * rand(.05, .13), t: 0 }); } }
 
 function eat(o) {
-  const f = o.f; S.puff = 1; S.sq = .14; crumbs(S.x, S.y + S.r * .2, f.crumb, 7);
+  const f = o.f; S.puff = 1; S.chew = .6; S.sq = .14; crumbs(S.x, S.y + S.r * .2, f.crumb, 7);
   if (mode === 'title') return;
   if (f === CHILI) { S.hot = 2.4; S.time -= 3; S.combo = 0; sfx.hot(); text('앗 매워! -3초', S.x, S.y - S.r * 1.7, '#ff7a55', 28); return; }
   S.combo++; S.comboT = 1.7; S.bestCombo = Math.max(S.bestCombo, S.combo); S.count++; save.total++;
   if (f === STAR) { S.star = 6; S.score += 300; sfx.star(); text('별사탕! 뭐든지 냠냠', S.x, S.y - S.r * 1.7, '#ffe066', 30); return; }
+  if (f === HONEY) { S.time += 2; S.score += 200; sfx.eat(S.combo - 1); text('달콤한 꿀! +2초', S.x, S.y - S.r * 1.7, '#ffd95c', 28); return; }
   const id = FOODS.indexOf(f);
   if (!save.foods.includes(id)) { save.foods.push(id); S.fresh.push(f.name); text('처음 먹어 본 ' + f.name + '!', S.x, S.y - S.r * 2.2, '#fff3a8', 26); }
   const pts = Math.round(f.t * f.t * 10 * (1 + Math.min(S.combo, 40) / 20)); S.score += pts;
@@ -106,17 +110,29 @@ function suck() {
   for (const b of S.bees) if (Math.hypot(b.x - S.x, b.y - S.y) < S.r * 6) { b.dizzy = 3; b.chase = 0; }
 }
 
+// 퍽! 가까운 벌을 알아서 겨누고, 없으면 보는 쪽으로 주먹을 뻗는다
+function punch() {
+  if (mode !== 'play' || S.punch) return;
+  let near, nd = S.r * 3.6; for (const b of S.bees) if (!b.ko) { const d = Math.hypot(b.x - S.x, b.y - S.y); if (d < nd) { nd = d; near = b; } }
+  S.punch = .28; S.aim = near ? Math.atan2(near.y - S.y, near.x - S.x) : Math.hypot(S.vx, S.vy) > 1 ? Math.atan2(S.vy, S.vx) : S.fx < 0 ? Math.PI : 0;
+  if (!near) { sfx.swing(); return; }
+  sfx.punch(); S.shake = .18; S.score += 100; S.beeWait = 5;
+  Object.assign(near, { ko: .9, a: S.aim, dizzy: 1, chase: 0 });
+  S.bits.push({ x: near.x, y: near.y, vx: 0, vy: 0, r: S.r, t: 0, pow: 1 }); crumbs(near.x, near.y, '#ffd24d', 12, 1.4); text('퍽! +100', near.x, near.y - S.r, '#ffe066', 34);
+  S.foods.push({ f: HONEY, x: near.x + Math.cos(S.aim) * S.r, y: near.y + Math.sin(S.aim) * S.r, r: S.r * .6, p: 0, wob: 1, eat: 0 });
+}
+
 // ── 입력 ──
 const keys = {}; let mouse = null, stick = null;
 addEventListener('keydown', e => {
   keys[e.code] = true;
   if (e.code.startsWith('Arrow')) mouse = null;
-  if (mode === 'play') { if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) suck(); } if (e.code === 'Escape' || e.code === 'KeyP') pause(); }
+  if (mode === 'play') { if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) suck(); } if (e.code === 'KeyX' && !e.repeat) punch(); if (e.code === 'Escape' || e.code === 'KeyP') pause(); }
   else if (mode === 'pause' && e.code === 'Escape') resume();
 });
 addEventListener('keyup', e => keys[e.code] = false);
 cv.addEventListener('pointerdown', e => {
-  audio(); if (e.pointerType === 'mouse') { mouse = { x: e.clientX, y: e.clientY }; suck(); }
+  audio(); if (e.pointerType === 'mouse') { mouse = { x: e.clientX, y: e.clientY }; punch(); }
   else if (!stick) { stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY }; try { cv.setPointerCapture(e.pointerId); } catch (_) {} }
 });
 addEventListener('pointermove', e => {
@@ -129,8 +145,10 @@ addEventListener('pointermove', e => {
 });
 const lift = e => { if (stick && stick.id === e.pointerId) stick = null; };
 addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
-$('suck').addEventListener('pointerdown', e => { e.preventDefault(); audio(); suck(); });
-$('suck').addEventListener('click', e => { if (e.detail === 0) suck(); });
+for (const [id, act] of [['suck', suck], ['punch', punch]]) {
+  $(id).addEventListener('pointerdown', e => { e.preventDefault(); audio(); act(); });
+  $(id).addEventListener('click', e => { if (e.detail === 0) act(); });
+}
 function steer() {
   if (mode === 'title') { // 첫 화면에서는 햄찌가 혼자 먹으러 다닌다
     let best, bd = 1e9; for (const o of S.foods) if (!o.eat && o.f.t <= S.lv) { const d = Math.hypot(o.x - S.x, o.y - S.y) - o.r; if (d < bd) { bd = d; best = o; } }
@@ -146,8 +164,9 @@ function steer() {
 }
 
 // ── 매 순간 ──
+const biteOf = o => Math.min(2, Math.floor(o.eat * 3));
 function update(dt) {
-  S.t += dt; for (const k of ['cool', 'suck', 'star', 'hot', 'safe', 'comboT', 'shake']) S[k] = Math.max(0, S[k] - dt);
+  S.t += dt; for (const k of ['cool', 'suck', 'star', 'hot', 'safe', 'comboT', 'shake', 'chew', 'punch', 'beeWait']) S[k] = Math.max(0, S[k] - dt);
   if (!S.comboT) S.combo = 0;
   S.puff = Math.max(0, S.puff - dt * 1.1); S.sq = Math.max(0, S.sq - dt * .8);
   S.r = lerp(S.r, radius(), 1 - Math.exp(-dt * 5)); S.zoom = lerp(S.zoom, targetZoom(), 1 - Math.exp(-dt * 2));
@@ -160,19 +179,24 @@ function update(dt) {
   S.foods = S.foods.filter(o => {
     o.wob = Math.max(0, o.wob - dt * 2.5);
     const dx = S.x - o.x, dy = S.y - o.y, d = Math.hypot(dx, dy) || 1, edible = !o.f.t || o.f.t <= can;
-    if (o.eat) { o.eat += dt / .13; o.x += dx * .35; o.y += (dy + S.r * .2) * .35; if (o.eat >= 2) { eat(o); return false; } return true; }
+    if (o.eat) { // 입으로 날아와서 세 번 베어 먹힌다
+      const was = biteOf(o); o.eat += dt / .4; const q = 1 - Math.exp(-dt * 24);
+      o.x += (S.x + S.r * S.fx * .12 - o.x) * q + S.vx * dt; o.y += (S.y - S.r * .08 - o.y) * q + S.vy * dt; S.chew = Math.max(S.chew, .15);
+      if (biteOf(o) !== was) { crumbs(o.x, o.y, o.f.crumb, 4, .8); if (mode === 'play') sfx.bite(); }
+      if (o.eat >= 1) { eat(o); return false; } return true;
+    }
     if (d > far + o.r) return false;
     if (edible) {
       if (pull && o.f !== CHILI && d < S.r * pull) { const v = Math.min(d, S.r * 13 * dt); o.x += dx / d * v; o.y += dy / d * v; }
       if (d < S.r * 2 + o.r && o.f !== CHILI) open = 1;
-      if (d < S.r * .85 + o.r * .55) o.eat = 1;
+      if (d < S.r * .85 + o.r * .55) o.eat = .001;
     } else {
       const min = S.r * .8 + o.r * .85;
       if (d < min) { S.x = o.x + dx / d * min; S.y = o.y + dy / d * min; if (!o.wob) { o.wob = 1; if (mode === 'play') { sfx.bump(); text('더 커져서 오세요!', o.x, o.y - o.r, '#fff', 20); } } }
     }
     return true;
   });
-  S.mouth = lerp(S.mouth, S.suck ? 1.25 : open * .9, 1 - Math.exp(-dt * 16));
+  S.mouth = lerp(S.mouth, S.suck ? 1.25 : S.chew ? .1 + .85 * Math.abs(Math.sin(S.t * 15)) : open * .9, 1 - Math.exp(-dt * 28));
   for (let i = S.foods.length; i < 150; i++) spawn(false);
   for (const b of S.bits) { b.t += dt * 1.8; b.x += b.vx * dt; b.y += b.vy * dt; b.vx *= .94; b.vy *= .94; } S.bits = S.bits.filter(b => b.t < 1);
   for (const t of S.texts) t.t += dt; S.texts = S.texts.filter(t => t.t < 1.1);
@@ -180,9 +204,10 @@ function update(dt) {
 
   // 꿀벌: 가까이 오면 잠깐 쫓아오다가 지친다
   const want = Math.min(4, Math.ceil((S.lv - 1) * .6));
-  if (S.bees.length < want) { const a = rand(0, TAU), R = viewR() * 1.3; S.bees.push({ x: S.x + Math.cos(a) * R, y: S.y + Math.sin(a) * R, a: rand(0, TAU), chase: 0, rest: 2, dizzy: 0, flip: 1 }); }
+  if (S.bees.length < want && !S.beeWait) { const a = rand(0, TAU), R = viewR() * 1.3; S.bees.push({ x: S.x + Math.cos(a) * R, y: S.y + Math.sin(a) * R, a: rand(0, TAU), chase: 0, rest: 2, dizzy: 0, flip: 1 }); }
   S.bees = S.bees.filter(b => {
     const dx = S.x - b.x, dy = S.y - b.y, d = Math.hypot(dx, dy) || 1; if (d > far) return false;
+    if (b.ko) { b.ko -= dt; b.x += Math.cos(b.a) * S.r * 16 * dt; b.y += Math.sin(b.a) * S.r * 16 * dt; return b.ko > 0; }
     b.dizzy = Math.max(0, b.dizzy - dt); if (b.dizzy) return true;
     b.rest = Math.max(0, b.rest - dt);
     if (b.chase) { b.chase = Math.max(0, b.chase - dt); b.a = Math.atan2(dy, dx); if (!b.chase) { b.rest = 3; b.a += Math.PI; } }
@@ -219,23 +244,23 @@ function draw() {
     const R = S.r * (S.suck ? 6 : 3); g.lineWidth = S.r * .09; g.lineCap = 'round';
     for (let i = 0; i < 12; i++) { const a = i / 12 * TAU + S.t * 3, k = 1 - (S.t * 1.8 + i * .37) % 1; g.strokeStyle = S.star ? `hsla(${i * 30 + S.t * 200},95%,70%,.8)` : '#ffffffd0'; g.beginPath(); g.arc(S.x, S.y, S.r + (R - S.r) * k, a, a + .35); g.stroke(); }
   }
-  const items = S.foods.filter(o => o.x + o.r * 1.3 > x0 && o.x - o.r * 1.3 < x1 && o.y + o.r * 1.3 > y0 && o.y - o.r * 1.4 < y1).map(o => ({ y: o.y + o.r * .8, o }));
+  const items = S.foods.filter(o => o.x + o.r * 1.3 > x0 && o.x - o.r * 1.3 < x1 && o.y + o.r * 1.3 > y0 && o.y - o.r * 1.4 < y1).map(o => ({ y: o.eat ? S.y + S.r * 1.5 : o.y + o.r * .8, o }));
   items.push({ y: S.y + S.r * .95, me: 1 }); for (const b of S.bees) items.push({ y: b.y + S.r * 1.6, b }); items.sort((a, b) => a.y - b.y);
   for (const { o, b } of items) {
     if (o) {
-      const s = o.eat ? Math.max(.1, 1 - (o.eat - 1) * .8) : 1, bob = calm ? 0 : Math.sin(S.t * 3 + o.p), w = o.wob * Math.sin(o.wob * 22) * .1;
+      const s = o.eat ? lerp(1, Math.min(1, S.r * .5 / o.r), Math.min(1, o.eat * 4)) * (1 - Math.max(0, o.eat - .8) * 3) : 1, bob = calm ? 0 : Math.sin(S.t * 3 + o.p), w = o.wob * Math.sin(o.wob * 22) * .1;
       if (!o.eat) shadow(o.x, o.y + o.r * .86, o.r * .85);
-      g.save(); g.translate(o.x, o.y + o.r * .8); g.rotate(w); g.scale(s * (1 - bob * .02 + w), s * (1 + bob * .03 - w)); drawFood(g, o.f, 0, -o.r * .8, o.r); g.restore();
-    } else if (b) { const y = b.y + Math.sin(S.t * 5) * S.r * .15; shadow(b.x, b.y + S.r * 1.1, S.r * .4); drawBee(g, b.x, y, S.r * .52, S.t, b.flip, b.dizzy); }
+      g.save(); g.translate(o.x, o.y + o.r * .8 * s); g.rotate(w); g.scale(s * (1 - bob * .02 + w), s * (1 + bob * .03 - w)); drawFood(g, o.f, 0, -o.r * .8, o.r, o.eat ? biteOf(o) : 0); g.restore();
+    } else if (b) { const y = b.y + Math.sin(S.t * 5) * S.r * .15; if (b.ko) { g.save(); g.translate(b.x, y); g.rotate(b.ko * 16); g.globalAlpha = Math.min(1, b.ko * 3); drawBee(g, 0, 0, S.r * .52, S.t, b.flip, 1); g.restore(); } else { shadow(b.x, b.y + S.r * 1.1, S.r * .4); drawBee(g, b.x, y, S.r * .52, S.t, b.flip, b.dizzy); } }
     else {
       const hop = Math.abs(Math.sin(S.walk)) * S.r * .12; shadow(S.x, S.y + S.r * .95, S.r * .95);
       if (S.safe && mode === 'play' && Math.floor(S.t * 12) % 2 && !calm) g.globalAlpha = .55;
-      drawHamster(g, S.x, S.y - hop, S.r, { fx: S.fx, fy: S.fy, walk: S.walk, mouth: S.mouth, puff: S.puff, sq: S.sq, hot: S.hot > 0, happy: S.star > 0, blink: S.t % 3.4 < .13, fat: mode === 'title' ? .5 : (S.lv - 1) / 7, hat: save.hat });
-      g.globalAlpha = 1;
+      drawHamster(g, S.x, S.y - hop, S.r, { fx: S.fx, fy: S.fy, walk: S.walk, mouth: S.mouth, puff: S.puff, chew: S.chew ? Math.sin(S.t * 15) : 0, sq: S.sq + (S.chew && !calm ? Math.sin(S.t * 30) * .035 : 0), hot: S.hot > 0, happy: S.star > 0, blink: S.t % 3.4 < .13, fat: mode === 'title' ? .5 : (S.lv - 1) / 7, hat: save.hat });
+      g.globalAlpha = 1; if (S.punch) drawPunch(g, S.x, S.y, S.r, S.aim, Math.sin(S.punch / .28 * Math.PI));
       if (S.hot) for (let i = 0; i < 5; i++) { const k = (S.t * 2.4 + i / 5) % 1, d = S.fx < 0 ? -1 : 1; g.fillStyle = ['#ff6b3d', '#ffb13d', '#ffe066'][i % 3]; g.globalAlpha = 1 - k; g.beginPath(); g.arc(S.x + d * S.r * (.7 + k * 1.5), S.y + S.r * .2 + Math.sin(i * 5 + S.t * 9) * S.r * .2 * k, S.r * (.14 + k * .25), 0, TAU); g.fill(); g.globalAlpha = 1; }
     }
   }
-  for (const b of S.bits) { g.globalAlpha = 1 - b.t; g.fillStyle = b.color; g.beginPath(); g.arc(b.x, b.y, b.r, 0, TAU); g.fill(); }
+  for (const b of S.bits) { g.globalAlpha = 1 - b.t; g.fillStyle = b.color; if (b.pow) { const R = b.r * (.7 + b.t); shape(g, '#fff3a8', c => { for (let i = 0; i < 18; i++) { const a = i / 18 * TAU, q = i % 2 ? R * .6 : R; c.lineTo(b.x + Math.cos(a) * q, b.y + Math.sin(a) * q); } c.closePath(); }, S.r * .07); } else { g.beginPath(); g.arc(b.x, b.y, b.r, 0, TAU); g.fill(); } }
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.textAlign = 'center'; g.lineJoin = 'round';
   for (const t of S.texts) {
     const p = Math.min(1, t.t * 9), size = t.size * p * (W < 500 ? .85 : 1), y = (t.y - S.y) * z + cy - t.t * 42; g.globalAlpha = clamp((1.1 - t.t) * 4, 0, 1);
@@ -255,7 +280,7 @@ function hud() {
   $('xp').style.transform = `scaleX(${S.lv === 8 ? 1 : S.xp / NEED[S.lv - 1]})`; $('cool').style.transform = `scaleY(${S.cool / 6})`;
   if (shown.next !== S.lv) { shown.next = S.lv; const c = $('next').getContext('2d'); c.clearRect(0, 0, 92, 92); drawFood(c, FOODS.filter(f => f.t === Math.min(8, S.lv + 1)).pop(), 46, 47, 38); }
 }
-function show(name) { for (const id of ['title', 'paused', 'over', 'book']) $(id).hidden = id !== name; $('hud').hidden = $('suck').hidden = mode !== 'play'; }
+function show(name) { for (const id of ['title', 'paused', 'over', 'book']) $(id).hidden = id !== name; $('hud').hidden = $('punch').hidden = $('suck').hidden = mode !== 'play'; }
 function play() { audio(); mode = 'play'; mouse = stick = null; shown = {}; reset(); show(); hud(); text('냠냠 시작!', 0, -S.r * 1.8, '#fff', 38); document.activeElement?.blur(); }
 function pause() { if (mode !== 'play') return; mode = 'pause'; stick = null; show('paused'); $('resume').focus(); }
 function resume() { mode = 'play'; show(); document.activeElement?.blur(); }
@@ -266,7 +291,7 @@ function finish() {
   $('rank').textContent = RANKS[S.lv - 1]; $('total').textContent = S.score.toLocaleString('ko') + '점';
   $('detail').textContent = [`음식 ${S.count}개를 먹고 최고 ${S.bestCombo}연속 냠냠!`, record ? '새 최고 기록이에요.' : `최고 기록은 ${save.best.toLocaleString('ko')}점이에요.`, S.fresh.length ? `새로 먹어 본 음식 ${S.fresh.length}가지.` : '', hat ? `새 모자를 얻었어요: ${hat.name}!` : ''].filter(Boolean).join(' ');
   const c = $('nap').getContext('2d'); c.clearRect(0, 0, 640, 400); c.fillStyle = '#c4ece0'; c.beginPath(); c.ellipse(320, 330, 300, 62, 0, 0, TAU); c.fill();
-  const ate = FOODS.filter(f => f.t <= S.lv).slice(-4); ate.forEach((f, i) => drawFood(c, f, [90, 555, 165, 480][i], [275, 280, 335, 340][i], 52));
+  const ate = FOODS.filter(f => f.t <= S.lv).slice(-4); ate.forEach((f, i) => drawFood(c, f, [66, 588, 118, 540][i], [270, 275, 345, 348][i], 52));
   drawHamster(c, 320, 210, 122, { sleep: true, puff: .7, fat: 1.4, hat: save.hat });
   c.fillStyle = INK; c.font = '44px Jua, sans-serif'; c.fillText('Z', 468, 110); c.font = '30px Jua, sans-serif'; c.fillText('z', 508, 74);
   // 끝나는 순간 누르고 있던 손가락이 버튼을 건드리지 않게 잠깐 뒤에 연다
