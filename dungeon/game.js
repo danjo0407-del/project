@@ -44,7 +44,7 @@ function enter(theme, isCamp) {
   scene.fog.color.setHex(theme.bg); scene.background.setHex(theme.bg); hemi.color.setHex(theme.sky); hemi.groundColor.setHex(theme.ground); sun.color.setHex(theme.sun);
   recalc(); const r = world.rooms[0], old = hero && hero.g;
   if (old) scene.remove(old);
-  hero = { x: r.x, z: r.z + (isCamp ? 5 : 0), a: 0, r: 0.45, hp: S.max, cd: { roll: 0, potion: 0, relic1: 0, relic2: 0 }, ammo: 8, ammoT: 0, ult: hero ? hero.ult || 0 : 0, combo: 0, act: null, roll: 0, inv: 0, vx: 0, vz: 0, walk: 0, rage: 0, face: 0 };
+  hero = { x: r.x, z: r.z + (isCamp ? 5 : 0), a: 0, r: 0.45, hp: S.max, cd: { roll: 0, potion: 0, relic1: 0, relic2: 0 }, ammo: 8, ammoT: 0, ult: hero ? hero.ult || 0 : 0, combo: 0, act: null, pose: REST.slice(), roll: 0, inv: 0, vx: 0, vz: 0, walk: 0, rage: 0, face: 0 };
   dressHero(); Sound.setTheme(theme); Sound.setTense(0); camPos.set(hero.x, 0, hero.z);
 }
 function goCamp() {
@@ -66,7 +66,7 @@ function spawnChest(x, z, room) { const m = chestModel(); m.g.position.set(x, 0,
 
 // ───────── 효과
 const PN = 420, puffs = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.13, 0), new THREE.MeshBasicMaterial(), PN), pd = Array.from({ length: PN }, () => ({ l: 0 })), dummy = new THREE.Object3D(), tint = new THREE.Color();
-puffs.frustumCulled = false; for (let i = 0; i < PN; i++) puffs.setColorAt(i, tint.setHex(0xffffff)); scene.add(puffs); let pi = 0;
+puffs.frustumCulled = false; for (let i = 0; i < PN; i++) puffs.setColorAt(i, tint.setHex(0xffffff)); scene.add(puffs, trailMesh); let pi = 0;
 function burst(x, y, z, color, n = 8, v = 5, size = 1) { for (let i = 0; i < n; i++) { const p = pd[pi], a = rnd(TAU), s = rnd(0.3, 1) * v; Object.assign(p, { x, y, z, vx: Math.sin(a) * s, vz: Math.cos(a) * s, vy: rnd(0.2, 1) * v, l: rnd(0.3, 0.6), m: 0.6, s: size }); puffs.setColorAt(pi, tint.setHex(color)); pi = (pi + 1) % PN; } puffs.instanceColor.needsUpdate = true; }
 function flat(g, color, op) { const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false, side: THREE.DoubleSide })); m.renderOrder = 2; return m; }
 const flatGeo = {}; function sector(r0, r1, arc) { const k = [r0, r1, arc].join(); if (!flatGeo[k]) { flatGeo[k] = new THREE.RingGeometry(r0, r1, 36, 1, -Math.PI / 2 - arc / 2, arc); flatGeo[k].rotateX(-Math.PI / 2); } return flatGeo[k]; }
@@ -211,13 +211,14 @@ function aim(range) {
   const e = nearest(range, hero.a); return e ? Math.atan2(e.x - hero.x, e.z - hero.z) : hero.a;
 }
 function swing() {
-  const W = WEAPONS[save.eq.weapon.type]; hero.combo = hero.comboT > 0 ? (hero.combo + 1) % 3 : 0; const fin = hero.combo === 2; hero.a = aim(W.reach + 3); const dur = W.dur * (fin ? 1.25 : 1) / (1 + S.as); hero.act = { t: 0, dur, W, fin, hit: false, side: hero.combo % 2 ? -1 : 1 }; hero.comboT = dur + 0.45;
+  const W = WEAPONS[save.eq.weapon.type]; hero.combo = hero.comboT > 0 ? (hero.combo + 1) % 3 : 0; const fin = hero.combo === 2; hero.a = aim(W.reach + 3); const dur = W.dur * (fin ? 1.25 : 1) / (1 + S.as); hero.act = { t: 0, dur, W, fin, hit: false, type: save.eq.weapon.type, n: hero.combo, from: hero.pose.slice(), color: fin ? LIGHT : [0xffffff, 0x8fe4ff, 0xffa8dc, 0xffd95a][save.eq.weapon.rar] }; hero.comboT = dur + 0.45;
 }
 function strike(A) {
-  const { W, fin } = A, arc = fin ? Math.min(TAU, W.arc * 1.35) : W.arc, reach = W.reach * (fin ? 1.15 : 1); Sound.play('swing'); let n = 0; const col = [0xffffff, 0x8fe4ff, 0xffa8dc, 0xffd95a][save.eq.weapon.rar];
-  flash(flat(sector(reach * 0.45, reach, arc), fin ? LIGHT : col, 0.75), hero.x, hero.z, hero.a, 0.16, 1.08);
+  const { W, fin } = A, arc = fin ? Math.min(TAU, W.arc * 1.35) : W.arc, reach = W.reach * (fin ? 1.15 : 1); Sound.play('swing'); let n = 0;
+  flash(flat(sector(reach * 0.55, reach, arc), A.color, 0.2), hero.x, hero.z, hero.a, 0.14, 1.05, 0.25);
   for (const e of [...foes]) { const d = dist(e); if (d - e.r > reach) continue; const q = Math.abs(turn(hero.a, Math.atan2(e.x - hero.x, e.z - hero.z), 9) - hero.a); if (q < arc / 2 + Math.atan2(e.r, Math.max(d, 0.3)) || d < e.r + 0.5) { hurtFoe(e, atkOf('weapon') * (fin ? 1.6 : 1), { kb: W.kb * (fin ? 1.7 : 1), x: hero.x, z: hero.z }); n++; } }
-  if (n) { hitStop = fin ? 0.06 : 0.025; if (fin || W === WEAPONS.hammer) quake(0.14); } hero.vx += Math.sin(hero.a) * 3; hero.vz += Math.cos(hero.a) * 3;
+  if (fin && (A.type === 'sword' || A.type === 'hammer')) { const x = hero.x + Math.sin(hero.a) * reach * 0.6, z = hero.z + Math.cos(hero.a) * reach * 0.6; burst(x, 0.15, z, 0xd9c8d0, 9, 4); }
+  if (n) { hitStop = fin ? 0.085 : 0.045; if (fin || W === WEAPONS.hammer) quake(0.14); } hero.vx += Math.sin(hero.a) * 3; hero.vz += Math.cos(hero.a) * 3;
 }
 function shoot() {
   if (hero.ammo < 1 || hero.act || hero.roll > 0 || hero.shotCd > 0) { if (hero.ammo < 1 && !(hero.dryT > 0)) { hero.dryT = 1; text(hero.x, hero.z, '화살 채우는 중', '#d9d2dc'); } return; }
@@ -272,9 +273,16 @@ function stepHero(dt) {
   else if (m > 0.12) { const s = 6.6 * (1 + S.ms) * (h.act ? 0.45 : h.bowT > 0 ? 0.6 : 1); world.move(h, mx * s * dt, mz * s * dt); if (!h.act && !(h.bowT > 0)) h.a = turn(h.a, Math.atan2(mx, mz), dt * 14); h.walk += dt * 11 * m; }
   if (Math.abs(h.vx) + Math.abs(h.vz) > 0.1) { world.move(h, h.vx * dt, h.vz * dt); const k = Math.exp(-9 * dt); h.vx *= k; h.vz *= k; }
   if (state === 'play' && h.roll <= 0) { if (input.atk && !h.act) swing(); else if (input.shoot) shoot(); }
-  let ry = 0, rx = 0; if (h.act) { const A = h.act; A.t += dt; const u = A.t / A.dur; if (!A.hit && u > 0.32) { A.hit = true; strike(A); } const e = u < 0.3 ? -u : Math.min(1, (u - 0.3) / 0.35); if (A.W === WEAPONS.spear) rx = u < 0.3 ? 0.5 : -1.2 * Math.sin(Math.min(1, (u - 0.3) * 2) * Math.PI); else ry = A.side * (1.5 - (u < 0.3 ? u * 2 : 0.6 + e * 2.6)); if (A.t >= A.dur) h.act = null; }
-  const run1 = m > 0.12 && h.roll <= 0, sw = run1 ? Math.sin(h.walk) : 0; p.legL.rotation.x = sw * 0.9; p.legR.rotation.x = -sw * 0.9; p.armR.rotation.set(rx || (h.act ? -0.35 : -sw * 0.5), ry, 0); p.armL.rotation.x = h.act ? -0.4 : h.bowT > 0 ? -1.2 : sw * 0.5; p.body.rotation.y = ry * 0.35; p.body.position.y = run1 ? Math.abs(Math.cos(h.walk)) * 0.1 : Math.sin(time * 2.2) * 0.025; p.scarf.rotation.x = Math.sin(time * 6) * 0.15 + (run1 ? 0.55 : 0); p.lamp.rotation.z = Math.sin(time * 3) * 0.12 + sw * 0.15;
-  h.g.position.set(h.x, 0, h.z); h.g.rotation.set(0, h.a, 0); if (h.roll > 0) { h.g.rotation.order = 'YXZ'; h.g.rotation.x = (1 - h.roll / 0.34) * TAU; h.g.position.y = 0.75 - Math.cos(h.g.rotation.x) * 0.75; }
+  h.g.position.set(h.x, 0, h.z); h.g.rotation.set(0, h.a, 0);
+  if (h.act) {
+    const A = h.act, u0 = A.t / A.dur; A.t += dt; const u = Math.min(1, A.t / A.dur);
+    // 화면이 느려도 궤적이 끊기지 않게 한 프레임을 나눠 칼끝 위치를 남깁니다
+    if (u > WIND && u0 < END + 0.06) for (let i = 1; i <= 6; i++) { const q = u0 + (u - u0) * i / 6; if (q < WIND || q > END + 0.06) continue; applyPose(p, swingPose(A, q), A.type, true); p.body.position.y = swingPose(A, q)[5]; trailPoint(h, A.type, A.color, dt * (1 - i / 6)); }
+    h.pose = swingPose(A, u); if (!A.hit && u > CUT) { A.hit = true; strike(A); } if (A.t >= A.dur) h.act = null;
+  } else h.pose = mixPose(h.pose, REST, 1 - Math.exp(-dt * 13));
+  const run1 = m > 0.12 && h.roll <= 0, sw = run1 ? Math.sin(h.walk) : 0; const type = save.eq.weapon.type, fight = !!h.act; p.legL.rotation.x = sw * 0.9; p.legR.rotation.x = -sw * 0.9; p.armL.rotation.set(h.bowT > 0 ? -1.2 : sw * 0.5, 0, 0); applyPose(p, h.pose, type, fight);
+  if (!fight) p.armR.rotation.x -= sw * 0.35; p.body.position.y = h.pose[5] + (run1 && !fight ? Math.abs(Math.cos(h.walk)) * 0.1 : Math.sin(time * 2.2) * 0.02); p.scarf.rotation.x = Math.sin(time * 6) * 0.15 + (run1 ? 0.55 : 0); p.lamp.rotation.z = Math.sin(time * 3) * 0.12 + sw * 0.15;
+  if (h.roll > 0) { h.g.rotation.order = 'YXZ'; h.g.rotation.x = (1 - h.roll / 0.34) * TAU; h.g.position.y = 0.75 - Math.cos(h.g.rotation.x) * 0.75; }
   if (state === 'dead') { h.g.rotation.order = 'YXZ'; h.g.rotation.x = -1.4; h.g.position.y = 0.3; }
   const sk = h.fl > 0; if (sk !== h.sk) { h.sk = sk; for (const [q, o] of h.list) q.material = sk ? WHITE : o; } h.g.visible = !(h.inv > 0 && h.roll <= 0 && h.fl <= 0 && time * 14 % 2 < 0.7);
 }
@@ -287,7 +295,7 @@ function stepRooms() {
 }
 function step(dt) {
   time += dt; flowT -= dt; if (flowT <= 0) { flowT = 0.25; if (foes.length) world.computeFlow(hero.x, hero.z); } if (run && state === 'play') run.t += dt;
-  stepHero(dt); if (state === 'play' || state === 'dead') { for (const e of [...foes]) if (e.hp > 0) stepFoe(e, state === 'dead' ? dt * 0.15 : dt); foes = foes.filter((e) => e.hp > 0); stepTeles(dt); } if (state === 'play') stepRooms();
+  stepHero(dt); stepTrail(dt); if (state === 'play' || state === 'dead') { for (const e of [...foes]) if (e.hp > 0) stepFoe(e, state === 'dead' ? dt * 0.15 : dt); foes = foes.filter((e) => e.hp > 0); stepTeles(dt); } if (state === 'play') stepRooms();
   for (let i = shots.length - 1; i >= 0; i--) { const s = shots[i]; s.l -= dt; if (s.home) { let b = null, bd = 14; for (const e of foes) if (e.hp > 0 && e.born <= 0) { const d = Math.hypot(e.x - s.x, e.z - s.z); if (d < bd) { bd = d; b = e; } } if (b && s.l < 3.2) { s.a = turn(s.a, Math.atan2(b.x - s.x, b.z - s.z), dt * 9); s.spd = 13; } }
     s.x += Math.sin(s.a) * s.spd * dt; s.z += Math.cos(s.a) * s.spd * dt; let dead = s.l <= 0 || (!s.home && world.solid(s.x, s.z));
     if (!dead && s.foe) { if (Math.hypot(hero.x - s.x, hero.z - s.z) < s.r + hero.r) { if (hero.inv <= 0) { hurtHero(s.dmg, s.x, s.z); dead = true; } } }

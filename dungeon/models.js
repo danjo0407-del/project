@@ -23,7 +23,11 @@ const cone = (r, h, n = 8) => geo('Cone', r, h, n);
 const LIGHT = 0xd8ff7a;
 function weaponModel(type, rar) {
   const g = new THREE.Group(), metal = [0xe8e4ee, 0x8fe4ff, 0xffa8dc, 0xffd95a][rar], glow = rar > 1 ? 0.35 : 0, wood = 0x6b3a2a;
-  if (type === 'sword') { add(g, cyl(0.05, 0.05, 0.4), wood, [0, 0, 0]); add(g, gem(), metal, [0, 0.85, 0], [0.17, 0.72, 0.05], null, glow); add(g, ball(), LIGHT, [0, 0.2, 0], 0.09); }
+  if (type === 'sword') { // 잎 모양 날: 마름모 단면이라 가운데 능선이 빛을 나눠 받습니다
+    const flatZ = [1, 1, 0.24]; add(g, cyl(0.15, 0.085, 0.55, 4), metal, [0, 0.6, 0], flatZ, null, glow); add(g, cyl(0.115, 0.15, 0.42, 4), metal, [0, 1.085, 0], flatZ, null, glow); add(g, cone(0.115, 0.34, 4), metal, [0, 1.465, 0], flatZ, null, glow);
+    add(g, cyl(0.045, 0.045, 0.38, 6), wood, [0, 0.06, 0]); for (const y of [-0.06, 0.04, 0.14]) add(g, geo('Torus', 0.05, 0.012, 4, 8), 0xc98a5a, [0, y, 0], null, [Math.PI / 2 + 0.25, 0, 0]);
+    for (const q of [-1, 1]) add(g, cone(0.06, 0.3, 5), 0xd9a441, [0.14 * q, 0.31, 0], null, [0, 0, -1.25 * q]); add(g, gem(), 0xd9a441, [0, 0.29, 0], [0.09, 0.08, 0.08]); add(g, ball(), LIGHT, [0, -0.17, 0], 0.065, null, 0.8);
+  }
   if (type === 'hammer') { add(g, cyl(0.06, 0.06, 1.5), wood, [0, 0.4, 0]); add(g, cyl(0.34, 0.42, 0.8, 7), metal, [0, 1.15, 0], null, [Math.PI / 2, 0, 0], glow); add(g, cyl(0.44, 0.44, 0.12, 7), 0x7a4a3a, [0, 1.15, 0], null, [Math.PI / 2, 0, 0]); }
   if (type === 'sickle') { add(g, cyl(0.045, 0.05, 0.6), wood, [0, 0.1, 0]); add(g, geo('Torus', 0.36, 0.06, 4, 9, 3.6), metal, [0, 0.6, 0.2], null, [0, Math.PI / 2, -0.6], glow); }
   if (type === 'spear') { add(g, cyl(0.045, 0.045, 2.3), 0x8a9a4a, [0, 0.4, 0]); add(g, gem(), metal, [0, 1.75, 0], [0.13, 0.42, 0.06], null, glow); add(g, cone(0.16, 0.3, 6), 0xff7a5c, [0, 1.35, 0]); }
@@ -41,9 +45,9 @@ function heroModel(eq) {
   for (const s of [-1, 1]) add(head, ball(), 0x2b1030, [0.11 * s, 0.0, 0.33], [0.04, 0.06, 0.03]);
   p.armR = node(body, 0.38, 1.12, 0.05); add(p.armR, cyl(0.08, 0.1, 0.5, 6), coat, [0.05, -0.12, 0.18], null, [1.1, 0, 0]);
   p.hand = node(p.armR, 0.06, -0.22, 0.42); add(p.hand, ball(), 0xf6c9a4, [0, 0, 0], 0.1);
-  p.weapon = weaponModel(eq.weapon.type, eq.weapon.rar); p.weapon.rotation.x = 1.15; p.hand.add(p.weapon);
-  p.armL = node(body, -0.38, 1.12, 0.05); add(p.armL, cyl(0.08, 0.1, 0.5, 6), coat, [-0.05, -0.12, 0.18], null, [1.1, 0, 0]);
-  if (eq.weapon.type === 'sickle') { const w = weaponModel('sickle', eq.weapon.rar); w.position.set(-0.06, -0.22, 0.42); w.rotation.x = 1.15; p.armL.add(w); }
+  p.weapon = weaponModel(eq.weapon.type, eq.weapon.rar); p.weapon.rotation.x = 0.8; p.armR.rotation.order = 'YXZ'; p.hand.add(p.weapon);
+  p.armL = node(body, -0.38, 1.12, 0.05); add(p.armL, cyl(0.08, 0.1, 0.5, 6), coat, [-0.05, -0.12, 0.18], null, [1.1, 0, 0]); p.armL.rotation.order = p.body.rotation.order = 'YXZ';
+  if (eq.weapon.type === 'sickle') { const w = p.weaponL = weaponModel('sickle', eq.weapon.rar); w.position.set(-0.06, -0.22, 0.42); w.rotation.x = 1.15; p.armL.add(w); }
   // 등에 멘 등불
   add(body, cyl(0.035, 0.035, 1.5, 5), 0x6b3a2a, [-0.28, 1.5, -0.3], null, [0, 0, 0.2]);
   p.lamp = node(body, -0.62, 2.0, -0.3); add(p.lamp, gem(), LIGHT, [0, -0.1, 0], [0.14, 0.2, 0.14], null, 1.4);
