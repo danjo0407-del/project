@@ -10,14 +10,11 @@ const grow = (n, k = 1.25) => Math.pow(k, n - 1);
 
 const THEMES = [
   { name: '갓등 저장고', desc: '빛나는 버섯이 자라는 옛 술 저장고', bg: 0x2b1030, base: 0x3a1a40, floor: [0x7a4a72, 0x86557a, 0x6d4168], wall: [0x4d2a55, 0x5a3163, 0x442350],
-    prop: 0x5fe0c0, prop2: 0xff8fb0, sky: 0xe6b8ff, ground: 0x4a2050, sun: 0xffe2d0, scale: [0, 3, 5, 7, 10], root: 196, boss: 'morel',
-    mix: [['blob', 5], ['beetle', 2], ['candle', 2]] },
+    prop: 0x5fe0c0, prop2: 0xff8fb0, sky: 0xe6b8ff, ground: 0x4a2050, sun: 0xffe2d0, scale: [0, 3, 5, 7, 10], root: 196, boss: 'morel' },
   { name: '잠긴 수로', desc: '산호가 뒤덮은 물길과 무너진 갑문', bg: 0x06303a, base: 0x0b4450, floor: [0x3f8c8c, 0x4a9a96, 0x37807f], wall: [0x1c5a66, 0x246874, 0x174e5a],
-    prop: 0xff7a5c, prop2: 0xffd0a0, sky: 0xa8f0ff, ground: 0x0a4048, sun: 0xe8fff4, scale: [0, 2, 5, 7, 9], root: 174.6, boss: 'gate',
-    mix: [['blob', 3], ['candle', 3], ['crab', 2], ['spore', 2], ['beetle', 1]] },
+    prop: 0xff7a5c, prop2: 0xffd0a0, sky: 0xa8f0ff, ground: 0x0a4048, sun: 0xe8fff4, scale: [0, 2, 5, 7, 9], root: 174.6, boss: 'gate' },
   { name: '종의 주조소', desc: '아직도 쇳물이 식지 않은 거대한 종터', bg: 0x3a0f12, base: 0x9a2c14, tele: 0x7df0ff, floor: [0x74443c, 0x804c43, 0x683b35], wall: [0x5e2526, 0x6c2d2c, 0x521f22],
-    prop: 0xffb347, prop2: 0xffe08a, sky: 0xffc8a0, ground: 0x6a1c14, sun: 0xffe0b8, scale: [0, 1, 5, 7, 8], root: 164.8, boss: 'bell',
-    mix: [['beetle', 3], ['candle', 3], ['crab', 3], ['spore', 2], ['moth', 2], ['blob', 2]] },
+    prop: 0xffb347, prop2: 0xffe08a, sky: 0xffc8a0, ground: 0x6a1c14, sun: 0xffe0b8, scale: [0, 1, 5, 7, 8], root: 164.8, boss: 'bell' },
 ];
 
 const FOES = {
@@ -27,10 +24,27 @@ const FOES = {
   spore: { name: '포자 대포', hp: 38, dmg: 16, spd: 1.5, r: 0.7, xp: 7, w: 2 },
   crab: { name: '항아리 게', hp: 92, dmg: 20, spd: 2.5, r: 0.95, xp: 11, w: 3 },
   moth: { name: '북치기 나방', hp: 34, dmg: 0, spd: 3.6, r: 0.5, xp: 9, w: 2 },
+  wisp: { name: '꼬마 불똥', hp: 10, dmg: 6, spd: 5.8, r: 0.35, xp: 2, w: 0.55 },
+  urchin: { name: '밤송이 굴렁이', hp: 44, dmg: 12, spd: 2.8, r: 0.65, xp: 7, w: 1.8 },
+  mantis: { name: '종이 사마귀', hp: 36, dmg: 17, spd: 4.6, r: 0.5, xp: 9, w: 2 },
   morel: { name: '곰보 여왕 모렐라', hp: 620, dmg: 15, spd: 2, r: 1.6, xp: 60, boss: 1, acts: ['ring', 'rain', 'summon', 'slam'] },
   gate: { name: '갑문지기 도르마', hp: 760, dmg: 17, spd: 3, r: 1.7, xp: 70, boss: 1, acts: ['charge', 'slam', 'ring', 'charge', 'rain'] },
   bell: { name: '금 간 종 울림이', hp: 900, dmg: 18, spd: 2.4, r: 1.7, xp: 90, boss: 1, acts: ['toll', 'spiral', 'rain', 'summon', 'slam'] },
 };
+
+// 물결 구성: 방마다 서로 다른 셋을 뽑습니다. at 은 처음 등장하는 층. lead 는 반드시 나오고, mix 로 나머지를 채웁니다.
+const SQUADS = [
+  { name: '먹방울 떼', at: 1, lead: ['blob', 'blob'], mix: ['blob', 'blob', 'wisp'] },
+  { name: '불똥 소나기', at: 1, lead: ['wisp', 'wisp', 'wisp'], mix: ['wisp'] },
+  { name: '뿔 돌격대', at: 1, lead: ['beetle', 'beetle'], mix: ['beetle', 'wisp'] },
+  { name: '촛불 행렬', at: 1, lead: ['candle', 'candle'], mix: ['candle', 'blob'] },
+  { name: '밤송이 언덕', at: 1, lead: ['urchin', 'urchin'], mix: ['urchin', 'blob'] },
+  { name: '항아리 방벽', at: 2, lead: ['crab', 'candle'], mix: ['candle', 'crab'] },
+  { name: '포자 포격대', at: 2, lead: ['spore', 'spore'], mix: ['spore', 'wisp', 'wisp'] },
+  { name: '종이 사마귀 매복', at: 2, lead: ['mantis', 'mantis'], mix: ['mantis'] },
+  { name: '북소리 행진', at: 3, lead: ['moth', 'beetle'], mix: ['beetle', 'blob', 'wisp'] },
+  { name: '가시와 껍질', at: 3, lead: ['crab', 'urchin'], mix: ['urchin', 'mantis'] },
+];
 
 const RARITY = [
   { name: '일반', color: '#d9d2dc' }, { name: '희귀', color: '#62d9ff' }, { name: '영웅', color: '#ff8fd0' }, { name: '전설', color: '#ffd24a' },

@@ -58,7 +58,7 @@ function goCamp() {
   world.lamp(r, r.x - 6, r.z - 3, true); world.lamp(r, r.x + 8, r.z - 3, true); UI.camp();
 }
 function startStage(n) {
-  stage = n; state = 'play'; paused = false; run = { kills: 0, coins: 0, items: [], revive: 2, t: 0 }; enter(THEMES[(n - 1) % 3]); hero.ult = 0;
+  stage = n; state = 'play'; paused = false; run = { squads: [], lastSquad: null, kills: 0, coins: 0, items: [], revive: 2, t: 0 }; enter(THEMES[(n - 1) % 3]); hero.ult = 0;
   for (const r of world.rooms) if (r.role === 'side') chests.push(spawnChest(r.x, r.z, r)); world.rooms[0].state = 2;
   UI.play(); UI.banner(world.theme.name, n + '층 · ' + world.theme.desc);
 }
@@ -98,17 +98,22 @@ function spawn(kind, x, z, elite) {
   m.g.position.set(x, -2, z); scene.add(m.g); foes.push(e); burst(x, 0.2, z, 0xffffff, 6, 3); return e;
 }
 function spot(room, away = 6) { for (let k = 0; k < 40; k++) { const [x, z] = world.pos(pick(room.tiles)); if (Math.hypot(x - hero.x, z - hero.z) > away && !world.blocked(x, z, 0.9)) return [x, z]; } return [room.x, room.z]; }
+const waveCount = (r) => (r.role === 'side' ? 1 : 3);
+function nextSquad() { // 한 바퀴를 다 쓸 때까지 같은 구성이 다시 나오지 않습니다
+  if (!run.squads.length) run.squads = SQUADS.filter((q) => q.at <= stage).sort(() => Math.random() - 0.5); let k = run.squads.findIndex((q) => q !== run.lastSquad); return (run.lastSquad = run.squads.splice(Math.max(0, k), 1)[0]);
+}
 function wave(room) {
-  room.wave++; let budget = 7 + Math.min(5, stage * 0.6) + room.i * 0.8; const mix = world.theme.mix.flatMap(([k, w]) => Array(w).fill(k));
-  if (room.wave === 2 && Math.random() < 0.55) { spawn(pick(mix), ...spot(room), true); budget -= 3; }
-  while (budget > 0) { const k = pick(mix); budget -= FOES[k].w; spawn(k, ...spot(room)); }
+  room.wave++; const n = waveCount(room), q = nextSquad(), last = room.wave === n; let budget = (7 + Math.min(5, stage * 0.6) + room.i * 0.8) * (0.5 + room.wave * 0.14); room.squad = q;
+  if (last && n > 1 && Math.random() < 0.6) { spawn(q.lead[0], ...spot(room), true); budget -= 3; }
+  for (const k of q.lead) { spawn(k, ...spot(room)); budget -= FOES[k].w; } while (budget > 0) { const k = pick(q.mix); budget -= FOES[k].w; spawn(k, ...spot(room)); }
+  UI.wave(room.wave, n, q.name); if (room.wave > 1) Sound.play('bell');
 }
 function startRoom(r) {
   r.state = 1; r.wave = 0; world.gates(r, true); Sound.play('gate'); Sound.setTense(r.role === 'boss' ? 2 : 1);
   if (r.role === 'boss') { boss = spawn(world.theme.boss, r.x, r.z - 5); boss.room = r; boss.cd = 1.8; UI.banner(boss.K.name, '쓰러뜨리고 성소의 불을 밝히세요'); Sound.play('bell'); } else wave(r);
 }
 function clearRoom(r) {
-  r.state = 2; world.gates(r, false); Sound.play('gate'); Sound.setTense(0);
+  r.state = 2; UI.wave(0); world.gates(r, false); Sound.play('gate'); Sound.setTense(0);
   for (const l of world.lamps) if (l.r === r) { l.lit = true; l.f.visible = true; burst(l.x, 1.8, l.z, LIGHT, 14, 4); }
   if (r.role === 'fight') { UI.toast('방의 등불을 밝혔습니다'); if (Math.random() < 0.6) chests.push(spawnChest(r.x, r.z)); }
   heal(S.max * 0.08);
@@ -125,7 +130,7 @@ function hurtFoe(e, dmg, o = {}) {
 function killFoe(e) {
   run.kills++; save.kills++; Sound.play('die'); burst(e.x, 0.8, e.z, 0xffffff, 10, 6); burst(e.x, 0.8, e.z, LIGHT, 8, 4, 0.7); scene.remove(e.g);
   gainXp(Math.round(e.K.xp * grow(stage, 1.2) * (e.elite ? 3 : 1))); const n = e.K.boss ? 14 : e.elite ? 5 : Math.random() < 0.6 ? 1 : 0; for (let i = 0; i < n; i++) loot(e.x, e.z, 'coin');
-  if (Math.random() < (e.elite ? 0.8 : 0.07)) loot(e.x, e.z, 'heart'); if (e.elite || Math.random() < 0.05) loot(e.x, e.z, 'item', randomItem(stage, e.elite ? 1 : 0));
+  if (Math.random() < (e.elite ? 0.8 : 0.07)) loot(e.x, e.z, 'heart'); if (e.elite || Math.random() < 0.06) loot(e.x, e.z, 'item', randomItem(stage, e.elite ? 1 : 0));
   if (e.K.boss) {
     quake(0.8); slow = 0.9; Sound.play('boom'); for (const f of foes) if (f !== e && f.hp > 0) { f.hp = 0; scene.remove(f.g); burst(f.x, 0.8, f.z, 0xffffff, 8); } shots.forEach((s) => { if (s.foe) s.l = 0; });
     waves.forEach(drop); waves.length = 0; const r = e.room; boss = null; clearRoom(r); chests.push(Object.assign(spawnChest(r.x, r.z + 3), { big: true }));
@@ -149,7 +154,7 @@ const ACT = {
   ring(e, t0) { if (e.n < (e.hp < e.max / 2 ? 4 : 3) && e.t > e.n * 0.55 + 0.4) { const k = 14; for (let i = 0; i < k; i++) fire(e.x, e.z, i / k * TAU + e.n * 0.22, 6.5, e.dmg * 0.7, { foe: 1, color: 0xff8fb0 }); Sound.play('zap'); e.n++; } return e.t > 2.4; },
   spiral(e) { if (e.t > 0.4 + e.n * 0.11 && e.n < 30) { for (let i = 0; i < 3; i++) fire(e.x, e.z, i / 3 * TAU + e.n * 0.21, 6.5, e.dmg * 0.6, { foe: 1, color: 0xffb347 }); e.n++; Sound.play('shoot'); } return e.t > 4.4; },
   rain(e) { if (e.t > e.n * 0.22 && e.n < 10) { const near = e.n % 3 === 0, [x, z] = near ? [hero.x, hero.z] : world.pos(pick(e.room.tiles)); tele({ x, z, r: 2.1, t: 1.15, owner: e, fn: () => blastHero(x, z, 2.1, e.dmg) }); e.n++; } return e.t > 3; },
-  summon(e) { if (!e.n && e.t > 0.6) { e.n = 1; const c = foes.filter((f) => f.hp > 0).length; for (let i = c; i < 4; i++) spawn(world.theme.boss === 'bell' ? 'beetle' : 'blob', ...spot(e.room, 4)); } return e.t > 1.4; },
+  summon(e) { if (!e.n && e.t > 0.6) { e.n = 1; const c = foes.filter((f) => f.hp > 0).length; for (let i = c; i < 4; i++) spawn(pick(nextSquad().lead), ...spot(e.room, 4)); } return e.t > 1.4; },
   slam(e) { if (!e.n) { e.n = 1; tele({ x: e.x, z: e.z, r: 5, t: 1.1, owner: e, fn: (t) => { blastHero(t.x, t.z, 5, e.dmg * 1.3); shock(e, 11); } }); } return e.t > 2; },
   toll(e) { if (e.n < 3 && e.t > 0.6 + e.n * 0.85) { shock(e, 15); Sound.play('bell'); e.n++; } return e.t > 3.8; },
   charge(e, dt) {
@@ -172,7 +177,7 @@ function stepFoe(e, dt) {
   if (e.K.boss) {
     if (!e.act) { if (d > 4) seek(e, dt, spd); else e.a = turn(e.a, Math.atan2(hero.x - e.x, hero.z - e.z), dt * 4); if (e.cd <= 0) { e.act = e.K.acts[(e.i = (e.i === undefined ? 0 : e.i + 1)) % e.K.acts.length]; e.t = 0; e.n = 0; } }
     else { if (ACT[e.act](e, dt)) { e.act = null; e.cd = e.hp < e.max / 2 ? 0.7 : 1.3; } sq = 1 + Math.sin(e.t * 9) * 0.05; }
-  } else if (e.kind === 'blob') {
+  } else if (e.kind === 'blob' || e.kind === 'wisp') {
     if (!e.act) { seek(e, dt, spd * (0.5 + Math.abs(Math.sin(e.walk * 6)))); g.position.y = 0; if (d < 2.6 && e.cd <= 0) { e.act = 1; e.t = 0; e.n = 0; } }
     else if (e.t < 0.45) sq = 1 - e.t * 0.9; else if (e.t < 0.75) { sq = 1.15; world.move(e, Math.sin(e.a) * 10 * dt, Math.cos(e.a) * 10 * dt); if (!e.n && d < e.r + 0.65) { e.n = 1; hurtHero(e.dmg, e.x, e.z); } } else { e.act = null; e.cd = rnd(1, 1.8); }
   } else if (e.kind === 'beetle') {
@@ -187,6 +192,13 @@ function stepFoe(e, dt) {
   } else if (e.kind === 'crab') {
     if (!e.act) { seek(e, dt, spd); if (d < 2.9 && e.cd <= 0) { e.act = 1; e.t = 0; tele({ x: e.x, z: e.z, r: 3.2 * e.sc, t: 0.85 / h, owner: e, fn: (t) => blastHero(t.x, t.z, t.r, e.dmg) }); } }
     else { p.claws.forEach((c) => { c.rotation.x = -Math.min(1.8, e.t * 3) * (e.t < 0.85 ? 1 : 0); }); if (e.t > 1.5) { e.act = null; e.cd = rnd(0.8, 1.5); } }
+  } else if (e.kind === 'urchin') {
+    if (!e.act) { seek(e, dt, spd); p.body.rotation.x = 0; if (d < 7.5 && e.cd <= 0) { e.act = 1; e.t = 0; e.n = 0; tele({ x: e.x, z: e.z, r: 1.3 * e.sc, t: 0.75 / h, owner: e }); } }
+    else { sq = e.t < 0.75 ? 1 - e.t * 0.35 : 1.15; if (e.t > 0.75 && !e.n) { e.n = 1; const k = e.elite ? 14 : 8; for (let i = 0; i < k; i++) fire(e.x, e.z, e.a + i / k * TAU, 7.5, e.dmg * 0.8, { foe: 1, arrow: 1, color: 0xe0e88a, life: 1.6 }); Sound.play('shoot'); } if (e.t > 1.2) { e.act = null; e.cd = rnd(1.8, 2.8); } }
+  } else if (e.kind === 'mantis') { // 사라졌다가 등 뒤에서 벱니다
+    if (!e.act) { seek(e, dt, spd, 5); if (d < 11 && e.cd <= 0) { e.act = 1; e.t = 0; e.n = 0; } }
+    else if (e.t < 0.35) sq = 1 - e.t * 2; else { if (!e.n) { e.n = 1; burst(e.x, 1, e.z, 0xf4ead8, 12, 5); for (const o of [0, 1, -1, 2]) { const a = hero.a + Math.PI + o * 1.1, x = hero.x + Math.sin(a) * 2.2, z = hero.z + Math.cos(a) * 2.2; if (!world.blocked(x, z, 0.6) && world.los(x, z, hero.x, hero.z)) { e.x = x; e.z = z; break; } } e.a = Math.atan2(hero.x - e.x, hero.z - e.z); burst(e.x, 1, e.z, 0xf4ead8, 10, 4); const x = e.x + Math.sin(e.a) * 1.3, z = e.z + Math.cos(e.a) * 1.3, r = 1.9 * e.sc; tele({ x, z, r, t: 0.6 / h, owner: e, fn: () => { ringFx(x, z, r, 0xd05a6a); Sound.play('swing'); if (Math.hypot(hero.x - x, hero.z - z) < r + 0.25) hurtHero(e.dmg, e.x, e.z); } }); }
+      p.claws.forEach((c) => { c.rotation.x = e.t < 0.95 ? -1.5 : 0.5; }); if (e.t > 1.6) { e.act = null; e.cd = rnd(1.6, 2.6); } }
   } else if (e.kind === 'moth') {
     seek(e, dt, spd, 8); if (e.cd <= 0) { e.cd = 4; ringFx(e.x, e.z, 7, 0xffc46a); Sound.play('bell'); for (const o of foes) if (o !== e && o.hp > 0 && Math.hypot(o.x - e.x, o.z - e.z) < 7) { o.haste = 3; o.hp = Math.min(o.max, o.hp + o.max * 0.12); burst(o.x, 1.4, o.z, 0xffc46a, 4, 3); } }
   }
@@ -222,7 +234,7 @@ function strike(A) {
 }
 function shoot() {
   if (hero.ammo < 1 || hero.act || hero.roll > 0 || hero.shotCd > 0) { if (hero.ammo < 1 && !(hero.dryT > 0)) { hero.dryT = 1; text(hero.x, hero.z, '화살 채우는 중', '#d9d2dc'); } return; }
-  const B = BOWS[save.eq.bow.type]; hero.a = aim(17); hero.ammo--; hero.shotCd = 0.34 / (1 + S.as); hero.bowT = 0.2; Sound.play('shoot'); for (let i = 0; i < B.n; i++) fire(hero.x, hero.z, hero.a + (i - (B.n - 1) / 2) * 0.2, 22, atkOf('bow'), { arrow: !B.boom, pierce: B.pierce, boom: B.boom, color: B.boom ? 0xff7a3c : 0xd8ff7a, life: 1 });
+  const B = BOWS[save.eq.bow.type]; hero.a = aim(17); hero.ammo--; hero.shotCd = 0.34 / (1 + S.as); hero.bowT = 0.2; hero.bowV = 0.45; Sound.play('shoot'); for (let i = 0; i < B.n; i++) fire(hero.x, hero.z, hero.a + (i - (B.n - 1) / 2) * 0.2, 22, atkOf('bow'), { arrow: !B.boom, pierce: B.pierce, boom: B.boom, color: B.boom ? 0xff7a3c : 0xd8ff7a, life: 1 });
 }
 function roll() { if (state !== 'play' || hero.cd.roll > 0 || hero.roll > 0) return; const m = Math.hypot(input.x, input.z); hero.ra = m > 0.2 ? Math.atan2(input.x, input.z) : hero.a; hero.a = hero.ra; hero.roll = 0.34; hero.inv = Math.max(hero.inv, 0.38); hero.cd.roll = 0.95 * (1 - S.cdr * 0.5); hero.act = null; Sound.play('roll'); burst(hero.x, 0.2, hero.z, 0xd9d2dc, 6, 3); }
 function potion() { if (state !== 'play' || hero.cd.potion > 0 || hero.hp >= S.max) return; hero.cd.potion = 18 * (1 - S.cdr); heal(S.max * 0.45); Sound.play('heal'); ringFx(hero.x, hero.z, 2, 0xff8fb0); burst(hero.x, 1, hero.z, 0xff8fb0, 16, 4); }
@@ -246,27 +258,28 @@ function boomFoes(x, z, r, dmg) { ringFx(x, z, r, 0xffa53a); burst(x, 0.5, z, 0x
 function loot(x, z, kind, item) {
   const g = new THREE.Group(), a = rnd(TAU), d = rnd(0.6, 2.2); if (kind === 'coin') add(g, cyl(0.2, 0.2, 0.07, 8), 0xffd24a, [0, 0, 0], null, [Math.PI / 2, 0, 0], 0.5);
   if (kind === 'heart') { add(g, ball(), 0xff5a7a, [0, 0, 0], [0.18, 0.26, 0.18], null, 0.9); add(g, cone(0.08, 0.2, 5), 0x5fe0a0, [0, 0.3, 0]); }
-  if (kind === 'item') { const c = parseInt(RARITY[item.rar].color.slice(1), 16); add(g, gem(), c, [0, 0.1, 0], [0.28, 0.42, 0.28], null, 0.8); const b = flat(geo('Cylinder', 0.1, 0.22, 5, 6, 1, true), c, 0.4); b.position.y = 2.2; g.add(b); }
+  if (kind === 'item') { const c = parseInt(RARITY[item.rar].color.slice(1), 16), R = item.rar, m = showcase(item); m.position.y = 0.75; m.rotation.z = item.slot === 'weapon' ? -0.5 : 0; m.scale.multiplyScalar(item.slot === 'weapon' || item.slot === 'bow' ? 2 : 1.6); g.add(m); // 0번 자식이 아이템 모양
+    const b = flat(geo('Cylinder', 0.05 + R * 0.03, 0.12 + R * 0.05, 3 + R * 1.6, 8, 1, true), c, 0.1 + R * 0.05); b.position.y = 1.3 + R * 0.8; const o = flat(sector(0.8, 0.95, TAU), c, 0.85); o.position.y = -0.36; g.add(b, o); if (R > 1) burst(x, 1, z, c, 20, 6); }
   g.position.set(x, 0.5, z); scene.add(g); const q = { kind, item, g, x, z, r: 0.3, vx: Math.sin(a) * d * 3, vz: Math.cos(a) * d * 3, vy: 6, y: 0.5, t: 0 }; drops.push(q);
 }
 function gainXp(n) { save.xp += n; while (save.xp >= xpNeed(save.lv)) { save.xp -= xpNeed(save.lv); save.lv++; save.pending++; recalc(); heal(S.max * 0.35); Sound.play('level'); ringFx(hero.x, hero.z, 4, LIGHT); burst(hero.x, 1, hero.z, LIGHT, 30, 7); UI.toast('레벨 ' + save.lv + ' 달성'); } }
 function stepDrops(dt) {
   for (let i = drops.length - 1; i >= 0; i--) { const d = drops[i]; d.t += dt; d.vy -= 20 * dt; d.y = Math.max(0.45, d.y + d.vy * dt); if (d.t < 0.5) world.move(d, d.vx * dt, d.vz * dt); const q = Math.hypot(hero.x - d.x, hero.z - d.z);
-    if (d.t > 0.5 && q < (d.kind === 'coin' || state === 'play' && portal ? 7 : 2.2) && !(d.kind === 'heart' && hero.hp >= S.max)) { const k = Math.min(1, dt * 14 / q); d.x += (hero.x - d.x) * k; d.z += (hero.z - d.z) * k; if (q < 0.8) { take(d); scene.remove(d.g); drops.splice(i, 1); continue; } }
-    d.g.position.set(d.x, d.y + Math.sin(time * 4 + i) * 0.08, d.z); d.g.rotation.y += dt * 2.5; }
+    if (d.t > (d.kind === 'item' ? 0.9 : 0.5) && q < (d.kind === 'coin' ? 7 : d.kind === 'item' ? 1.6 : 2.2) && !(d.kind === 'heart' && hero.hp >= S.max)) { const k = Math.min(1, dt * 14 / q); d.x += (hero.x - d.x) * k; d.z += (hero.z - d.z) * k; if (q < 0.8) { take(d); scene.remove(d.g); drops.splice(i, 1); continue; } }
+    d.g.position.set(d.x, d.y + Math.sin(time * 4 + i) * 0.08, d.z); if (d.kind === 'item') d.g.children[0].rotation.y += dt * 1.6; else d.g.rotation.y += dt * 2.5; }
 }
 function take(d) {
   if (d.kind === 'coin') { const v = Math.round(rint(3, 6) * grow(stage, 1.17) * (1 + S.gold)); save.coins += v; run.coins += v; Sound.play('coin'); }
   if (d.kind === 'heart') { heal(S.max * 0.15); Sound.play('heal'); }
   if (d.kind === 'item') { const it = d.item, s = it.slot === 'relic' ? 'relic1' : it.slot, better = score(it) > score(save.eq[s]); Sound.play('item');
-    if (it.slot === 'relic' && !save.eq.relic2) { save.eq.relic2 = it; recalc(); UI.skills(); UI.toast(itemInfo(it).name + ' 장착', RARITY[it.rar].color); }
-    else if (save.bag.length >= 24) { const v = sellPrice(it); save.coins += v; UI.toast('가방이 가득 차 ' + v + '코인으로 바꿨습니다'); } else { save.bag.push(it); UI.toast(RARITY[it.rar].name + ' ' + itemInfo(it).name + (better ? ' · 더 강함' : ''), RARITY[it.rar].color); }
+    if (it.slot === 'relic' && !save.eq.relic2) { save.eq.relic2 = it; recalc(); UI.skills(); UI.toast(itemInfo(it).name + ' 장착', RARITY[it.rar].color, it); }
+    else if (save.bag.length >= 24) { const v = sellPrice(it); save.coins += v; UI.toast('가방이 가득 차 ' + v + '코인으로 바꿨습니다'); } else { save.bag.push(it); UI.toast(RARITY[it.rar].name + ' ' + itemInfo(it).name + (better ? ' · 더 강함' : ''), RARITY[it.rar].color, it); }
     run.items.push(it); persist(); UI.badge(); }
 }
 
 // ───────── 한 프레임
 function stepHero(dt) {
-  const h = hero, p = h.p; for (const k in h.cd) h.cd[k] = Math.max(0, h.cd[k] - dt); h.inv -= dt; h.fl = (h.fl || 0) - dt; h.rage -= dt; h.comboT = (h.comboT || 0) - dt; h.shotCd = (h.shotCd || 0) - dt; h.bowT = (h.bowT || 0) - dt; h.dryT = (h.dryT || 0) - dt;
+  const h = hero, p = h.p; for (const k in h.cd) h.cd[k] = Math.max(0, h.cd[k] - dt); h.inv -= dt; h.fl = (h.fl || 0) - dt; h.rage -= dt; h.comboT = (h.comboT || 0) - dt; h.shotCd = (h.shotCd || 0) - dt; h.bowT = (h.bowT || 0) - dt; h.bowV = (h.bowV || 0) - dt; { const b = h.bowV > 0 && !h.act; p.bow.visible = b; p.weapon.visible = !b; if (p.weaponL) p.weaponL.visible = !b; } h.dryT = (h.dryT || 0) - dt;
   if (h.ammo < 8) { h.ammoT += dt; if (h.ammoT > 1.1) { h.ammoT = 0; h.ammo++; } }
   let m = Math.hypot(input.x, input.z), mx = input.x, mz = input.z; if (m > 1) { mx /= m; mz /= m; m = 1; } if (state !== 'play') m = 0;
   if (h.roll > 0) { h.roll -= dt; world.move(h, Math.sin(h.ra) * 17 * dt, Math.cos(h.ra) * 17 * dt); }
@@ -280,7 +293,7 @@ function stepHero(dt) {
     if (u > WIND && u0 < END + 0.06) for (let i = 1; i <= 6; i++) { const q = u0 + (u - u0) * i / 6; if (q < WIND || q > END + 0.06) continue; applyPose(p, swingPose(A, q), A.type, true); p.body.position.y = swingPose(A, q)[5]; trailPoint(h, A.type, A.color, dt * (1 - i / 6)); }
     h.pose = swingPose(A, u); if (!A.hit && u > CUT) { A.hit = true; strike(A); } if (A.t >= A.dur) h.act = null;
   } else h.pose = mixPose(h.pose, REST, 1 - Math.exp(-dt * 13));
-  const run1 = m > 0.12 && h.roll <= 0, sw = run1 ? Math.sin(h.walk) : 0; const type = save.eq.weapon.type, fight = !!h.act; p.legL.rotation.x = sw * 0.9; p.legR.rotation.x = -sw * 0.9; p.armL.rotation.set(h.bowT > 0 ? -1.2 : sw * 0.5, 0, 0); applyPose(p, h.pose, type, fight);
+  const run1 = m > 0.12 && h.roll <= 0, sw = run1 ? Math.sin(h.walk) : 0; const type = save.eq.weapon.type, fight = !!h.act; p.legL.rotation.x = sw * 0.9; p.legR.rotation.x = -sw * 0.9; p.armL.rotation.set(h.bowV > 0 ? -1.2 : sw * 0.5, 0, 0); applyPose(p, h.pose, type, fight);
   if (!fight) p.armR.rotation.x -= sw * 0.35; p.body.position.y = h.pose[5] + (run1 && !fight ? Math.abs(Math.cos(h.walk)) * 0.1 : Math.sin(time * 2.2) * 0.02); p.scarf.rotation.x = Math.sin(time * 6) * 0.15 + (run1 ? 0.55 : 0); p.lamp.rotation.z = Math.sin(time * 3) * 0.12 + sw * 0.15;
   if (h.roll > 0) { h.g.rotation.order = 'YXZ'; h.g.rotation.x = (1 - h.roll / 0.34) * TAU; h.g.position.y = 0.75 - Math.cos(h.g.rotation.x) * 0.75; }
   if (state === 'dead') { h.g.rotation.order = 'YXZ'; h.g.rotation.x = -1.4; h.g.position.y = 0.3; }
@@ -289,7 +302,7 @@ function stepHero(dt) {
 function stepRooms() {
   const i = world.tile(hero.x, hero.z), r = world.rooms[world.roomOf[i]]; if (!r) return; r.seen = true;
   if (r.state === 0 && (r.role === 'fight' || r.role === 'boss')) { const deep = r.gates.every((g) => { const [x, z] = world.pos(g); return Math.max(Math.abs(x - hero.x), Math.abs(z - hero.z)) > 2.9; }); if (deep) startRoom(r); }
-  if (r.state === 1 && r.role !== 'boss' && !foes.length) { if (r.wave < (r.role === 'side' ? 1 : 2)) wave(r); else clearRoom(r); }
+  if (r.state === 1 && r.role !== 'boss' && !foes.length) { if (r.wave < waveCount(r)) wave(r); else clearRoom(r); }
   for (const c of chests) if (!c.open && Math.hypot(c.x - hero.x, c.z - hero.z) < 1.9) { c.open = 0.01; Sound.play('item'); burst(c.x, 1, c.z, 0xffd24a, 20, 6); for (let k = 0; k < (c.big ? 10 : 5); k++) loot(c.x, c.z, 'coin'); const n = c.big ? 3 : 1; for (let k = 0; k < n; k++) loot(c.x, c.z, 'item', randomItem(stage + (c.big ? 0.3 : 0), c.big ? 1.2 : 0.4)); if (c.room && c.room.state === 0) { c.room.state = 2; if (Math.random() < 0.6) { c.room.state = 1; c.room.wave = 0; world.gates(c.room, true); wave(c.room); Sound.setTense(1); UI.toast('상자 속에 매복이 있었습니다'); } } }
   if (portal && Math.hypot(portal.x - hero.x, portal.z - hero.z) < 1.5) { state = 'done'; Sound.play('level'); for (const d of drops) take(d); persist(); UI.result(true); }
 }
@@ -323,6 +336,7 @@ function project(x, y, z) { v3.set(x, y, z).project(camera); return [(v3.x + 1) 
 function paint() {
   pen.clearRect(0, 0, vw, vh); if (state === 'title' || state === 'camp') return; pen.textAlign = 'center'; pen.lineJoin = 'round';
   for (const e of foes) if (e.hp > 0 && e.born <= 0 && !e.K.boss && e.hp < e.max) { const [x, y] = project(e.x, e.r * 2.2 + 1.1, e.z), w = e.elite ? 60 : 38; pen.fillStyle = '#1b0a20cc'; pen.fillRect(x - w / 2 - 2, y - 2, w + 4, 9); pen.fillStyle = e.elite ? '#ffd24a' : '#ff6a7a'; pen.fillRect(x - w / 2, y, w * Math.max(0, e.hp / e.max), 5); }
+  for (const d of drops) if (d.kind === 'item' && d.t > 0.35) { const [x, y] = project(d.x, d.y + 2.3, d.z), s = itemInfo(d.item).name; pen.font = '800 15px "Gothic A1", sans-serif'; const w = pen.measureText(s).width + 16; pen.fillStyle = '#1b0a20d8'; pen.fillRect(x - w / 2, y - 16, w, 23); pen.fillStyle = RARITY[d.item.rar].color; pen.fillText(s, x, y + 1); }
   for (const t of texts) { const [x, y] = project(t.x, t.y, t.z); pen.globalAlpha = Math.min(1, t.l * 3); pen.font = `800 ${t.big ? 26 : 18}px "Gothic A1", sans-serif`; pen.lineWidth = 4; pen.strokeStyle = '#1b0a20'; pen.strokeText(t.s, x, y); pen.fillStyle = t.color; pen.fillText(t.s, x, y); } pen.globalAlpha = 1;
   if (state === 'play' && !foes.length) { const r = world.rooms.find((q) => q.state === 0 && q.role !== 'side'); let gx, gz; if (portal) { gx = portal.x; gz = portal.z; } else if (r) { gx = r.x; gz = r.z; } if (gx !== undefined) { const d = Math.hypot(gx - hero.x, gz - hero.z); if (d > 9) { const [hx, hy] = project(hero.x, 0.2, hero.z), [tx, ty] = project(hero.x + (gx - hero.x) / d * 3, 0.2, hero.z + (gz - hero.z) / d * 3), a = Math.atan2(ty - hy, tx - hx); pen.save(); pen.translate(tx, ty); pen.rotate(a); pen.fillStyle = '#d8ff7a'; pen.globalAlpha = 0.65 + Math.sin(time * 5) * 0.25; pen.beginPath(); pen.moveTo(16, 0); pen.lineTo(-8, -11); pen.lineTo(-3, 0); pen.lineTo(-8, 11); pen.fill(); pen.restore(); } } }
 }
