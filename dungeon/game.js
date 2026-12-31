@@ -26,16 +26,16 @@ function recalc() {
   S = { atk: 0, crit: 0.05, as: 0, hp: 0, ls: 0, burn: 0, chain: 0, cdr: 0, ms: 0, def: 0, gold: 0 };
   for (const k in save.perks) S[k] += STATS[k].v * save.perks[k];
   for (const s in save.eq) { const it = save.eq[s]; if (it) for (const a of it.aff) S[a.k] += a.v; }
-  const ar = save.eq.armor, A = ARMORS[ar.type]; for (const k in A.st) S[k] += A.st[k];
+  let hp = 0; for (const s of WEAR_KEYS) { const it = save.eq[s], A = itemInfo(it); hp += A.hp * grow(it.p, 1.18); for (const k in A.st) S[k] += A.st[k]; }
   S.def = Math.min(S.def, 0.6); S.cdr = Math.min(S.cdr, 0.55); S.as = Math.min(S.as, 1.2); S.crit = Math.min(S.crit, 0.8); S.ls = Math.min(S.ls, 0.12);
-  S.max = Math.round(A.hp * grow(ar.p, 1.18) * (1 + S.hp) * (1 + 0.03 * (save.lv - 1))); S.pow = 1 + S.atk + 0.03 * (save.lv - 1);
+  S.max = Math.round(hp * (1 + S.hp) * (1 + 0.03 * (save.lv - 1))); S.pow = 1 + S.atk + 0.03 * (save.lv - 1);
   if (hero) hero.hp = Math.min(hero.hp, S.max);
 }
 const atkOf = (slot) => itemInfo(save.eq[slot]).dmg * grow(save.eq[slot].p) * S.pow;
 const relicPow = (it) => 13 * grow(it.p) * S.pow;
 
 function dressHero() {
-  if (hero.g) scene.remove(hero.g); const m = heroModel(save.eq); hero.g = m.g; hero.p = m.p; hero.list = meshList(m.g); scene.add(m.g);
+  if (hero.g) { scene.remove(hero.g); hero.g.traverse((o) => { if (o.isMesh && hero.list.some(([q, t]) => q === o && t === SKIN)) o.geometry.dispose(); }); } const m = heroModel(save.eq); hero.g = m.g; hero.p = m.p; hero.list = meshList(m.g); scene.add(m.g);
 }
 function enter(theme, isCamp) {
   for (const l of [foes, shots, teles, waves, zones, drops, flashes, chests]) { for (const o of l) { const g = o.g || o.mesh; if (g) scene.remove(g); } l.length = 0; }
@@ -130,7 +130,7 @@ function hurtFoe(e, dmg, o = {}) {
 function killFoe(e) {
   run.kills++; save.kills++; Sound.play('die'); burst(e.x, 0.8, e.z, 0xffffff, 10, 6); burst(e.x, 0.8, e.z, LIGHT, 8, 4, 0.7); scene.remove(e.g);
   gainXp(Math.round(e.K.xp * grow(stage, 1.2) * (e.elite ? 3 : 1))); const n = e.K.boss ? 14 : e.elite ? 5 : Math.random() < 0.6 ? 1 : 0; for (let i = 0; i < n; i++) loot(e.x, e.z, 'coin');
-  if (Math.random() < (e.elite ? 0.8 : 0.07)) loot(e.x, e.z, 'heart'); if (e.elite || Math.random() < 0.06) loot(e.x, e.z, 'item', randomItem(stage, e.elite ? 1 : 0));
+  if (Math.random() < (e.elite ? 0.8 : 0.07)) loot(e.x, e.z, 'heart'); if (e.elite || Math.random() < 0.08) loot(e.x, e.z, 'item', randomItem(stage, e.elite ? 1 : 0));
   if (e.K.boss) {
     quake(0.8); slow = 0.9; Sound.play('boom'); for (const f of foes) if (f !== e && f.hp > 0) { f.hp = 0; scene.remove(f.g); burst(f.x, 0.8, f.z, 0xffffff, 8); } shots.forEach((s) => { if (s.foe) s.l = 0; });
     waves.forEach(drop); waves.length = 0; const r = e.room; boss = null; clearRoom(r); chests.push(Object.assign(spawnChest(r.x, r.z + 3), { big: true }));
@@ -205,6 +205,7 @@ function stepFoe(e, dt) {
   const bob = p.fly ? Math.sin(e.walk * 3) * 0.18 + 0.1 : e.moving ? Math.abs(Math.sin(e.walk * 9)) * (e.kind === 'blob' ? 0.45 : 0.1) : 0;
   g.position.set(e.x, bob, e.z); g.rotation.y = e.a; g.scale.set(e.sc * (2 - sq), e.sc * sq, e.sc * (2 - sq)); p.body.rotation.z = e.moving && !p.fly ? Math.sin(e.walk * 9) * 0.07 : 0;
   if (p.wings) p.wings.forEach((w, i) => { w.rotation.y = Math.sin(e.walk * 22) * 0.7 * (i ? 1 : -1); }); if (p.legs) p.legs.forEach((l, i) => { l.rotation.x = e.moving ? Math.sin(e.walk * 14 + i * 2) * 0.4 : 0; });
+  liveFoe(e, e.walk);
   if (p.swing) p.swing.rotation.z = Math.sin(e.walk * (e.act === 'toll' ? 7 : 2.5)) * (e.act === 'toll' ? 0.45 : 0.12); if (e.K.boss && p.claws) p.claws.forEach((c, i) => { c.rotation.x = e.act ? -1.6 * Math.abs(Math.sin(e.t * 3)) : Math.sin(e.walk * 4 + i * 3) * 0.3; });
 }
 
@@ -226,7 +227,7 @@ function swing() {
   const W = WEAPONS[save.eq.weapon.type]; hero.combo = hero.comboT > 0 ? (hero.combo + 1) % 3 : 0; const fin = hero.combo === 2; hero.a = aim(W.reach + 3); const dur = W.dur * (fin ? 1.25 : 1) / (1 + S.as); hero.act = { t: 0, dur, W, fin, hit: false, type: save.eq.weapon.type, n: hero.combo, from: hero.pose.slice(), color: fin ? LIGHT : [0xffffff, 0x8fe4ff, 0xffa8dc, 0xffd95a][save.eq.weapon.rar] }; hero.comboT = dur + 0.45;
 }
 function strike(A) {
-  const { W, fin } = A, arc = fin ? Math.min(TAU, W.arc * 1.35) : W.arc, reach = W.reach * (fin ? 1.15 : 1); Sound.play('swing'); let n = 0;
+  const { W, fin } = A, ar = W.arcs ? W.arcs[A.n] : W.arc, arc = fin ? Math.min(TAU, ar * 1.35) : ar, reach = W.reach * (fin ? 1.15 : 1); Sound.play('swing'); let n = 0;
   flash(flat(sector(reach * 0.55, reach, arc), A.color, 0.2), hero.x, hero.z, hero.a, 0.14, 1.05, 0.25);
   for (const e of [...foes]) { const d = dist(e); if (d - e.r > reach) continue; const q = Math.abs(turn(hero.a, Math.atan2(e.x - hero.x, e.z - hero.z), 9) - hero.a); if (q < arc / 2 + Math.atan2(e.r, Math.max(d, 0.3)) || d < e.r + 0.5) { hurtFoe(e, atkOf('weapon') * (fin ? 1.6 : 1), { kb: W.kb * (fin ? 1.7 : 1), x: hero.x, z: hero.z }); n++; } }
   if (fin && (A.type === 'sword' || A.type === 'hammer')) { const x = hero.x + Math.sin(hero.a) * reach * 0.6, z = hero.z + Math.cos(hero.a) * reach * 0.6; burst(x, 0.15, z, 0xd9c8d0, 9, 4); }
@@ -273,7 +274,7 @@ function take(d) {
   if (d.kind === 'heart') { heal(S.max * 0.15); Sound.play('heal'); }
   if (d.kind === 'item') { const it = d.item, s = it.slot === 'relic' ? 'relic1' : it.slot, better = score(it) > score(save.eq[s]); Sound.play('item');
     if (it.slot === 'relic' && !save.eq.relic2) { save.eq.relic2 = it; recalc(); UI.skills(); UI.toast(itemInfo(it).name + ' 장착', RARITY[it.rar].color, it); }
-    else if (save.bag.length >= 24) { const v = sellPrice(it); save.coins += v; UI.toast('가방이 가득 차 ' + v + '코인으로 바꿨습니다'); } else { save.bag.push(it); UI.toast(RARITY[it.rar].name + ' ' + itemInfo(it).name + (better ? ' · 더 강함' : ''), RARITY[it.rar].color, it); }
+    else if (save.bag.length >= BAG) { const v = sellPrice(it); save.coins += v; UI.toast('가방이 가득 차 ' + v + '코인으로 바꿨습니다'); } else { save.bag.push(it); UI.toast(RARITY[it.rar].name + ' ' + itemInfo(it).name + (better ? ' · 더 강함' : ''), RARITY[it.rar].color, it); }
     run.items.push(it); persist(); UI.badge(); }
 }
 

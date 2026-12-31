@@ -50,21 +50,24 @@ const RARITY = [
   { name: '일반', color: '#d9d2dc' }, { name: '희귀', color: '#62d9ff' }, { name: '영웅', color: '#ff8fd0' }, { name: '전설', color: '#ffd24a' },
 ];
 const WEAPONS = {
-  sword: { name: '잎날검', dmg: 13, dur: 0.36, reach: 2.7, arc: 2.3, kb: 5, desc: '균형 잡힌 세 번 베기' },
+  sword: { name: '잎날검', dmg: 15, dur: 0.42, reach: 3.6, arc: 2.9, kb: 5, desc: '길게 휘두르는 세 번 베기' },
   hammer: { name: '절구망치', dmg: 27, dur: 0.72, reach: 3.1, arc: 4.4, kb: 11, desc: '느리지만 넓게 날려 버림' },
   sickle: { name: '쌍낫', dmg: 8, dur: 0.21, reach: 2.3, arc: 1.9, kb: 2, desc: '쉴 틈 없는 빠른 연타' },
-  spear: { name: '갈대창', dmg: 16, dur: 0.42, reach: 4.2, arc: 0.75, kb: 6, desc: '멀리서 꿰뚫는 긴 찌르기' },
+  spear: { name: '갈대창', dmg: 17, dur: 0.46, reach: 5.4, arc: 0.75, arcs: [0.75, 3, 0.7], kb: 6, desc: '찌르고, 크게 휩쓸고, 꿰뚫기' },
 };
 const BOWS = {
   long: { name: '버들활', dmg: 17, n: 1, pierce: 2, desc: '적을 관통하는 화살' },
   fan: { name: '부채쇠뇌', dmg: 8, n: 3, pierce: 0, desc: '세 갈래로 퍼지는 화살' },
   boom: { name: '불통발사기', dmg: 14, n: 1, pierce: 0, boom: 2.3, desc: '맞으면 터지는 불통' },
 };
-const ARMORS = {
-  cloak: { name: '이끼 망토', hp: 100, st: { ms: 0.08 }, desc: '가벼워 발이 빨라짐' },
-  shell: { name: '갑각 외투', hp: 138, st: { def: 0.1 }, desc: '두꺼워 피해를 줄임' },
-  robe: { name: '심지 로브', hp: 88, st: { cdr: 0.15 }, desc: '유물을 자주 쓸 수 있음' },
+// 방어구 네 부위. hp 와 st 는 네 부위를 모두 갖췄을 때의 합이고, 부위마다 share 만큼 나눠 갖습니다.
+const SETS = {
+  cloak: { names: ['이끼 두건', '이끼 망토', '이끼 바지', '이끼 장화'], hp: 100, st: { ms: 0.08 }, desc: '가벼워 발이 빨라짐' },
+  shell: { names: ['갑각 투구', '갑각 흉갑', '갑각 다리갑옷', '갑각 장화'], hp: 138, st: { def: 0.1 }, desc: '두꺼워 피해를 줄임' },
+  robe: { names: ['심지 고깔', '심지 로브', '심지 바지', '심지 신발'], hp: 88, st: { cdr: 0.15 }, desc: '유물을 자주 쓸 수 있음' },
 };
+const WEAR = { head: 0.2, chest: 0.4, legs: 0.25, feet: 0.15 }, WEAR_KEYS = Object.keys(WEAR), BAG = 30;
+const wearKind = (slot, i) => Object.fromEntries(Object.entries(SETS).map(([t, d]) => [t, { name: d.names[i], hp: d.hp * WEAR[slot], st: Object.fromEntries(Object.entries(d.st).map(([k, v]) => [k, v * WEAR[slot]])), desc: d.desc }]));
 const RELICS = {
   frost: { name: '서리 방울', cd: 14, desc: '둘레의 적을 얼림' },
   thread: { name: '번개 실타래', cd: 9, desc: '적 여섯에게 이어지는 번개' },
@@ -72,8 +75,8 @@ const RELICS = {
   fly: { name: '반딧불 병', cd: 10, desc: '적을 쫓는 반딧불 여덟' },
   comet: { name: '불씨 유성', cd: 12, desc: '가까운 적들에게 유성 낙하' },
 };
-const KINDS = { weapon: WEAPONS, bow: BOWS, armor: ARMORS, relic: RELICS };
-const SLOT_NAME = { weapon: '무기', bow: '원거리', armor: '방어구', relic1: '유물 1', relic2: '유물 2' };
+const KINDS = { weapon: WEAPONS, bow: BOWS, relic: RELICS }; WEAR_KEYS.forEach((k, i) => { KINDS[k] = wearKind(k, i); });
+const SLOT_NAME = { weapon: '무기', bow: '원거리', head: '머리', chest: '가슴', legs: '다리', feet: '발', relic: '유물', relic1: '유물 1', relic2: '유물 2' };
 
 // 장비 옵션과 레벨업 축복이 같은 능력치를 씁니다.
 const STATS = {
@@ -100,23 +103,23 @@ function makeItem(slot, p, luck = 0, type) {
   return { id: ++itemSeq, slot, type: type || pick(Object.keys(KINDS[slot])), rar, p: Math.round((p + rnd(0.6) + rar * 0.3) * 10) / 10,
     aff: keys.map((k) => ({ k, v: Math.round(STATS[k].v * rnd(0.8, 1.4) * 1000) / 1000 })) };
 }
-const randomItem = (p, luck) => makeItem(pick(['weapon', 'weapon', 'bow', 'armor', 'armor', 'relic']), p, luck);
+const randomItem = (p, luck) => makeItem(pick(['weapon', 'weapon', 'bow', ...WEAR_KEYS, 'relic']), p, luck);
 const itemInfo = (it) => KINDS[it.slot][it.type];
 function itemMain(it) {
   const d = itemInfo(it);
-  if (it.slot === 'armor') return '체력 ' + Math.round(d.hp * grow(it.p, 1.18));
+  if (WEAR[it.slot]) return '체력 ' + Math.round(d.hp * grow(it.p, 1.18));
   if (it.slot === 'relic') return '위력 ' + Math.round(100 * grow(it.p)) / 100 + '배 · ' + d.cd + '초';
   return '피해 ' + Math.round(d.dmg * grow(it.p)) + (d.n > 1 ? ' ×' + d.n : '');
 }
 const score = (it) => it ? it.p + it.rar * 0.6 : 0;
-const sellPrice = (it) => Math.round(9 * grow(it.p, 1.15) * (1 + it.rar));
-const upCost = (it) => Math.round(32 * grow(it.p, 1.22) * (1 + it.rar * 0.4));
+const sellPrice = (it) => Math.round(9 * grow(it.p, 1.15) * (1 + it.rar) * (WEAR[it.slot] ? 0.6 : 1));
+const upCost = (it) => Math.round(32 * grow(it.p, 1.22) * (1 + it.rar * 0.4) * (WEAR[it.slot] ? 0.35 : 1));
 
 // 저장
 const SAVE_KEY = 'lanternkeeper-save-1';
 function newSave() {
   const s = { v: 1, lv: 1, xp: 0, coins: 0, max: 1, perks: {}, pending: 0, bag: [], mute: false, kills: 0,
-    eq: { weapon: makeItem('weapon', 1, -9, 'sword'), bow: makeItem('bow', 1, -9, 'long'), armor: makeItem('armor', 1, -9, 'cloak'), relic1: makeItem('relic', 1, -9, 'fly'), relic2: null } };
+    eq: { weapon: makeItem('weapon', 1, -9, 'sword'), bow: makeItem('bow', 1, -9, 'long'), ...Object.fromEntries(WEAR_KEYS.map((k) => [k, makeItem(k, 1, -9, 'cloak')])), relic1: makeItem('relic', 1, -9, 'fly'), relic2: null } };
   for (const k in s.eq) if (s.eq[k]) s.eq[k].p = 1;
   return s;
 }
@@ -124,4 +127,8 @@ let save;
 try { save = JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (_) { /* 저장소를 못 쓰는 환경 */ }
 const hadSave = !!(save && save.v === 1 && save.eq);
 if (!hadSave) save = newSave();
+if (save.eq.armor) { // 옛 저장: 한 벌 옷을 같은 전투력의 네 부위로 나눔
+  const { weapon, bow, armor: a, relic1, relic2 } = save.eq, part = (k) => ({ ...a, id: ++itemSeq, slot: k, aff: k === 'chest' ? a.aff : [] });
+  save.eq = { weapon, bow, head: part('head'), chest: part('chest'), legs: part('legs'), feet: part('feet'), relic1, relic2 }; for (const i of save.bag) if (i.slot === 'armor') i.slot = pick(WEAR_KEYS);
+}
 function persist() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (_) { /* 무시 */ } }

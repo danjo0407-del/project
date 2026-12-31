@@ -57,3 +57,5 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 
 #acts span,#acts em,.cell em{text-shadow:0 0 4px #1b0a20,0 0 4px #1b0a20,0 0 3px #1b0a20}
+.worn{display:grid;grid-template-columns:minmax(0,.62fr) minmax(0,1fr);gap:12px;align-items:center;margin-bottom:12px}.me{height:100%;min-height:150px;background:radial-gradient(circle at 50% 55%,#8a4a90,var(--deep) 72%);border-radius:14px;overflow:hidden;display:grid;place-items:center}.me img{width:135%;max-width:none}
+.cells.eq{grid-template-columns:repeat(4,minmax(0,1fr));margin:0}.cells.eq .cell{width:100%}.cells.eq small{display:block;text-align:center;font-size:13px;color:var(--soft);margin-top:3px}
