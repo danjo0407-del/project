@@ -641,6 +641,118 @@
     lose: () => { [400, 300, 200].forEach((f, i) => setTimeout(() => sfx(f, 0.25, 'sawtooth', 0.05), i * 180)); },
   };
 
+  // ───────────────────────── 타격감 (내가 맞췄을 때 내 화면에만 나옴) ─────────────────────────
+  // 피해 계산에는 영향을 주지 않고, 친구에게 보내지도 않음 (친구 화면은 스스로 만듦)
+  const POP = Symbol('pop'); // 내가 준 데미지 숫자의 세기
+  const hits = []; // 맞은 자리의 번쩍임
+  let hitStop = 0, hitStopAt = 0, hitAt = 0, hitCombo = 0, hitNoise = null;
+  function hitSound(power, ko) {
+    if (muted) return;
+    try {
+      audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+      if (audio.state === 'suspended') audio.resume();
+      const t = audio.currentTime;
+      if (!hitNoise) {
+        hitNoise = audio.createBuffer(1, Math.floor(audio.sampleRate * 0.2), audio.sampleRate);
+        const d = hitNoise.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      }
+      const env = (node, vol, dur) => {
+        const g = audio.createGain();
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        node.connect(g).connect(audio.destination);
+      };
+      // 찰싹: 짧은 잡음
+      const n = audio.createBufferSource(), bp = audio.createBiquadFilter();
+      n.buffer = hitNoise; bp.type = 'bandpass'; bp.Q.value = 0.8; bp.frequency.value = ko ? 1100 : 2600 - 1100 * power;
+      n.connect(bp); env(bp, 0.14 + 0.14 * power, ko ? 0.16 : 0.05 + 0.04 * power);
+      n.start(t); n.stop(t + 0.19);
+      // 퍽: 낮게 떨어지는 소리
+      const low = audio.createOscillator(), dur = ko ? 0.26 : 0.09 + 0.07 * power;
+      low.type = 'sine'; low.frequency.setValueAtTime(ko ? 210 : 260 - 70 * power, t); low.frequency.exponentialRampToValueAtTime(48, t + dur);
+      env(low, 0.13 + 0.12 * power, dur); low.start(t); low.stop(t + dur + 0.02);
+    } catch (_) { /* 오디오 미지원 */ }
+    // 이어서 맞출수록 높아지는 딱 소리
+    sfx(680 * Math.pow(1.06, Math.min(hitCombo, 10)), 0.045, 'triangle', 0.045);
+  }
+  function hitFeel(target, amount, label, ko) {
+    if (amount < 110 && !ko) { if (label) label[POP] = 0; if (!hitAt || performance.now() - hitAt > 90) SFX.hit(); return; } // 불·독 같은 잔 피해
+    const t = performance.now(), fresh = t - hitAt > 45; // 여러 발이 한꺼번에 맞으면 소리·흔들림은 한 번만
+    const power = ko ? 1 : clamp(amount / target.maxHp / 0.22, 0.25, 1), heavy = power > 0.75;
+    const ang = player && dist(player, target) > 1 ? Math.atan2(target.y - player.y, target.x - player.x) : 0;
+    if (label) label[POP] = power;
+    target.recoil = { a: ang, p: power, t };
+    hits.push({ who: target, x: target.x, y: target.y, ang, power, ko, t: 0, dur: ko ? 0.42 : 0.2 + 0.08 * power, seed: Math.random() * 6 });
+    if (hits.length > 24) hits.shift();
+    if (!fresh && !ko) return;
+    if (fresh) hitCombo = t - hitAt < 1300 ? hitCombo + 1 : 0;
+    hitAt = t;
+    hitSound(power, ko);
+    cam.shake = Math.max(cam.shake, ko ? 9 : 1.5 + 4 * power);
+    if (ko) camPunch = Math.max(camPunch, 0.7);
+    // 센 공격은 아주 잠깐 멈칫 (친구와 할 때는 시간이 어긋나지 않게 쓰지 않음)
+    if ((ko || heavy) && !Net.role && t - hitStopAt > 260) { hitStop = ko ? 0.075 : 0.04; hitStopAt = t; }
+    if (isTouch && !muted && navigator.vibrate) { try { navigator.vibrate(ko ? 40 : heavy ? 20 : 10); } catch (_) { /* 진동 미지원 */ } }
+  }
+  function updateHits(dt) {
+    hitStop = Math.max(0, hitStop - dt);
+    if (state !== 'playing') { hits.length = 0; hitStop = 0; return; }
+    for (let i = hits.length - 1; i >= 0; i--) { hits[i].t += dt; if (hits[i].t >= hits[i].dur) hits.splice(i, 1); }
+  }
+  // proj(x, 높이, y) → 화면 좌표, unit(x, y) → 1칸의 화면 크기
+  function drawHits(proj, unit) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (const h of hits) {
+      if (h.who.alive) { h.x = h.who.x; h.y = h.who.y; }
+      const k = h.t / h.dur, out = 1 - Math.pow(1 - k, 3), s = Math.max(0.55, unit(h.x, h.y));
+      const c = proj(h.x, 48, h.y), far = proj(h.x + Math.cos(h.ang) * 40, 48, h.y + Math.sin(h.ang) * 40);
+      const dir = Math.atan2(far.y - c.y, far.x - c.x), R = (h.ko ? 64 : 24 + 26 * h.power) * s;
+      // 별 모양 번쩍임
+      if (k < 0.55) {
+        const u = 1 - k / 0.55, r = R * (0.55 + 0.45 * out);
+        for (const [m, color] of [[1, h.ko ? '#fb923c' : '#fde047'], [0.62, '#ffffff']]) {
+          ctx.globalAlpha = u; ctx.fillStyle = color; ctx.beginPath();
+          for (let i = 0; i < 16; i++) {
+            const a = h.seed + (i / 16) * Math.PI * 2, rr = r * m * (i % 2 ? 0.42 : 1);
+            ctx.lineTo(c.x + Math.cos(a) * rr, c.y + Math.sin(a) * rr);
+          }
+          ctx.closePath(); ctx.fill();
+        }
+      }
+      // 맞은 방향으로 튀는 선
+      const n = h.ko ? 12 : 4 + Math.round(h.power * 4), wide = h.ko ? Math.PI : 0.75;
+      ctx.strokeStyle = h.ko ? '#fed7aa' : '#fef9c3'; ctx.lineWidth = (2 + 2.5 * h.power) * s * (1 - k); ctx.globalAlpha = 1 - k;
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) {
+        const a = dir + ((i + 0.5) / n * 2 - 1) * wide + Math.sin(h.seed + i * 7) * 0.12, len = R * (1.5 + 0.7 * Math.sin(h.seed * 3 + i * 5));
+        ctx.moveTo(c.x + Math.cos(a) * len * out, c.y + Math.sin(a) * len * out);
+        ctx.lineTo(c.x + Math.cos(a) * len * Math.max(0, out * 1.7 - 0.7), c.y + Math.sin(a) * len * Math.max(0, out * 1.7 - 0.7));
+      }
+      ctx.stroke();
+      // 명중 표시 (X)
+      const g = (h.ko ? 20 : 15) * (1.5 - 0.5 * Math.min(1, k * 4)) * s, l = (h.ko ? 13 : 8 + 3 * h.power) * s;
+      for (const [w, color] of [[6, 'rgba(0,0,0,0.55)'], [3, h.ko ? '#ef4444' : '#ffffff']]) {
+        ctx.lineWidth = w * Math.max(0.8, s); ctx.strokeStyle = color; ctx.globalAlpha = Math.min(1, (1 - k) * 2);
+        ctx.beginPath();
+        for (const [sx, sy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { ctx.moveTo(c.x + sx * g, c.y + sy * g); ctx.lineTo(c.x + sx * (g + l), c.y + sy * (g + l)); }
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+  // 데미지 숫자: 내가 준 피해는 크게 튀어나옴
+  function drawText(t, x, y, base) {
+    const p = t[POP];
+    if (p) y -= 18; // 체력바를 가리지 않게
+    ctx.globalAlpha = p ? Math.min(1, (1 - t.t / t.dur) * 1.8) : 1 - t.t / t.dur;
+    const size = p ? (base + 3 + 10 * p) * (1 + 0.7 * Math.pow(Math.max(0, 1 - t.t / 0.14), 2)) : base;
+    ctx.font = `${p ? 900 : 'bold'} ${Math.round(size)}px system-ui, sans-serif`;
+    ctx.lineWidth = p ? 5 : 3; ctx.lineJoin = 'round'; ctx.strokeStyle = p ? 'rgba(0,0,0,0.85)' : 'rgba(0,0,0,0.7)';
+    ctx.strokeText(t.text, x, y);
+    ctx.fillStyle = p ? (p > 0.75 ? '#fb923c' : '#fde047') : t.color; ctx.fillText(t.text, x, y);
+  }
+
   // ───────────────────────── 배경음악 (오리지널 작곡, Web Audio 합성) ─────────────────────────
   const Music = (() => {
     const mf = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -2092,7 +2204,8 @@
     if (src && src.alive && !noCharge && !src.isTurret) src.charge = Math.min(1, src.charge + amount / src.chargeNeed);
     if (src === player || (src && src.owner === player)) score += amount / 10;
     if (target === player) cam.shake = Math.min(12, cam.shake + 5);
-    if (target === player || src === player) SFX.hit();
+    if (target === player) SFX.hit();
+    else if (src === player) hitFeel(target, amount, label, target.hp <= 0);
     if (target.hp <= 0) kill(target, src);
   }
 
@@ -3534,7 +3647,7 @@
       if (f.src) { f.src = E.get(f.src); if (!f.src) return; }
       if (f.kind === 'text') {
         if (f.ko !== undefined) { const mine = this.team(f.ko) === 0; f.text = mine ? '아군 쓰러짐' : '처치!'; f.color = mine ? '#fca5a5' : '#fde047'; }
-        else if (f.who) { f.color = f.who === this.meId ? '#fca5a5' : '#fff'; if (f.by === this.meId) SFX.hit(); }
+        else if (f.who) { f.color = f.who === this.meId ? '#fca5a5' : '#fff'; if (f.by === this.meId && f.who !== this.meId) { const o = E.get(f.who); if (o) hitFeel(o, Number(f.text) || 0, f, !o.alive); } }
         texts.push(f); return;
       }
       if (f.team !== undefined) { f.team = this.team(f.team); f.color = TEAM_COLOR[f.team]; }
@@ -4958,6 +5071,9 @@
     ctx.fillStyle = 'rgba(0,0,0,0.6)';
     roundRect(x - 2, y - 2, w + 4, hh + 4, 4); ctx.fill();
     const hpk = clamp(e.hp / e.maxHp, 0, 1);
+    // 방금 깎인 체력은 하얗게 남았다가 줄어듦
+    e.hpLag = e.hpLag > hpk ? Math.max(hpk, e.hpLag - (e.hpLag - hpk) * 0.09 - 0.001) : hpk;
+    if (e.hpLag > hpk + 0.004) { ctx.fillStyle = '#ffffff'; roundRect(x, y, w * Math.min(1, e.hpLag), hh, 3); ctx.fill(); }
     ctx.fillStyle = e.team === 0 ? (me && hpk < 0.3 ? '#f97316' : '#22c55e') : '#ef4444';
     roundRect(x, y, w * hpk, hh, 3); ctx.fill();
     if (me) {
@@ -5076,13 +5192,10 @@
       }
     }
     ctx.globalAlpha = 1;
+    drawHits((x, h, y) => ({ x, y }), () => 1);
     ctx.textAlign = 'center';
-    ctx.font = 'bold 16px system-ui, sans-serif';
     for (const t of texts) {
-      ctx.globalAlpha = 1 - t.t / t.dur;
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-      ctx.strokeText(t.text, t.x, t.y);
-      ctx.fillStyle = t.color; ctx.fillText(t.text, t.x, t.y);
+      drawText(t, t.x, t.y, 16);
     }
     ctx.globalAlpha = 1;
   }
@@ -6243,13 +6356,16 @@
         ud.rig.position.y = (moving && !paused ? Math.abs(Math.sin(now * 14)) * 4 : 0)
           + (e.jumpT > 0 ? Math.sin((1 - e.jumpT / 0.42) * Math.PI) * 70 : 0)
           + (e === showcase || e === buddy ? Math.abs(Math.sin(now * 2.2 + (e === buddy ? 1 : 0))) * 6 : 0);
+        // 내 공격에 맞으면 맞은 방향으로 움찔 밀렸다가 돌아옴 (보이는 모습만)
+        const rc = e.recoil, ru = rc ? Math.max(0, 1 - (performance.now() - rc.t) / 170) : 0, push = ru ? Math.sin(ru * Math.PI * 0.5) * ru * (8 + 12 * rc.p) : 0;
+        ud.rig.position.x = push ? Math.cos(rc.a) * push : 0; ud.rig.position.z = push ? Math.sin(rc.a) * push : 0;
         const op = (e.team === 0 && e.inBush ? 0.5 : 1) * (e.isClone ? 0.6 : 1) * (e.cloakT > 0 ? (e.isClone ? 0.6 : 0.28) : 1); // 내 분신은 은신해도 나에게는 잘 보이게
         for (const m of ud.mats) m.opacity = op;
         ud.body.emissive.setHex(e.flash > 0 ? 0xffffff : e.frozenT > 0 ? 0x0c4a6e : e.burnT > 0 ? 0x7c2d12 : e.slowT > 0 ? 0x1e4a7a : e.isClone ? (e.cloakT > 0 ? 0x7c3aed : 0x3b0764) : (ud.skinGlow ? (Math.sin(now * 3) > -0.2 ? ud.skinGlow : 0x000000) : 0x000000));
         if (ud.ice) ud.ice.visible = e.frozenT > 0;
         // 등장 시 톡 튀어나오기 + 맞으면 찌그러짐 + 숨쉬기
         const age = Math.max(0, now - ud.born), pop = age < 0.3 ? 1 + 1.6 * Math.pow(age / 0.3 - 1, 3) + 0.6 * Math.pow(age / 0.3 - 1, 2) : 1;
-        if (e.flash > 0) ud.rig.scale.set(1.12 * pop, 0.86 * pop, 1.12 * pop);
+        if (e.flash > 0 || ru > 0.4) { const q = ru ? 0.6 + 0.9 * rc.p : 1; ud.rig.scale.set((1 + 0.12 * q) * pop, (1 - 0.14 * q) * pop, (1 + 0.12 * q) * pop); }
         else ud.rig.scale.set(pop, pop * (1 + Math.sin(now * 3.2 + e.x * 0.01) * 0.018), pop);
         // 타이니 거인화: 몸이 서서히 커짐
         ud.gk = (ud.gk || 1) + ((e.giantT > 0 ? 1.45 : e.isMini ? 0.75 : 1) - (ud.gk || 1)) * 0.15;
@@ -6956,15 +7072,12 @@
         drawBar(e, s.x, s.y - 14);
       }
     }
+    drawHits(R3.proj, pxPerUnit);
     // 데미지 숫자
     ctx.textAlign = 'center';
-    ctx.font = 'bold 17px system-ui, sans-serif';
     for (const t of texts) {
       const s = R3.proj(t.x, 95 + t.t * 70, t.y + t.t * 40 + 34);
-      ctx.globalAlpha = 1 - t.t / t.dur;
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.7)';
-      ctx.strokeText(t.text, s.x, s.y);
-      ctx.fillStyle = t.color; ctx.fillText(t.text, s.x, s.y);
+      drawText(t, s.x, s.y, 17);
     }
     ctx.globalAlpha = 1;
     drawTouchUI();
@@ -7021,7 +7134,10 @@
   function frame(t) {
     const dt = Math.min(0.05, (t - last) / 1000);
     last = t;
-    if (!paused) { if (Net.guest && state === 'playing') Net.guestUpdate(dt); else update(dt); }
+    if (!paused) {
+      if (Net.guest && state === 'playing') Net.guestUpdate(dt); else update(hitStop > 0 ? dt * 0.1 : dt);
+      updateHits(dt);
+    }
     Net.tick(dt);
     updateCamera(dt);
     render();
@@ -7043,5 +7159,5 @@
   Net.schedule(2000);
 
   // 디버그/테스트용 훅
-  window.__arena = { FS, App, get state() { return state; }, get round() { return round; }, get player() { return player; }, get entities() { return entities; }, startGame: (i = 0) => startGame(HEROES[i]), setMode: (m) => { mode = m; }, setMap: (m) => { mapId = m; }, showHero: (i) => setShowcase(HEROES[i]), attack: (e, a, d) => tryAttack(e, a, d), clearWalls: () => { walls = []; }, superAt: (e, a, d) => trySuper(e, a, d), get fields() { return fields; }, get bushes() { return bushes; }, get zonePts() { return zonePts; }, get fighters() { return fighters; }, MAPS, buildLayout, get save() { return save; }, showLobby, tryTech: (e, a) => tryTech(e, a), tryEvo: (e, a) => tryEvo(e, a), tryAwaken: (e, a) => tryAwaken(e, a), buySkin: (i, id) => buySkin(HEROES[i], id), skinThumb: (i, id) => (R3 && R3.skinThumb ? R3.skinThumb(HEROES[i], id) : null), _setRound: (r) => { round = r; startRound(); }, evolve: (i) => evolve(HEROES[i]), openPanel, renderLobby, _kill: (e) => kill(e, null), get teamKills() { return teamKills; }, HEROES, Net, get now() { return now; }, get effects() { return effects; }, get projectiles() { return projectiles; } };
+  window.__arena = { FS, App, get state() { return state; }, get round() { return round; }, get player() { return player; }, get entities() { return entities; }, startGame: (i = 0) => startGame(HEROES[i]), setMode: (m) => { mode = m; }, setMap: (m) => { mapId = m; }, showHero: (i) => setShowcase(HEROES[i]), attack: (e, a, d) => tryAttack(e, a, d), clearWalls: () => { walls = []; }, superAt: (e, a, d) => trySuper(e, a, d), get fields() { return fields; }, get bushes() { return bushes; }, get zonePts() { return zonePts; }, get fighters() { return fighters; }, MAPS, buildLayout, get save() { return save; }, showLobby, tryTech: (e, a) => tryTech(e, a), tryEvo: (e, a) => tryEvo(e, a), tryAwaken: (e, a) => tryAwaken(e, a), buySkin: (i, id) => buySkin(HEROES[i], id), skinThumb: (i, id) => (R3 && R3.skinThumb ? R3.skinThumb(HEROES[i], id) : null), _setRound: (r) => { round = r; startRound(); }, evolve: (i) => evolve(HEROES[i]), openPanel, renderLobby, _kill: (e) => kill(e, null), get teamKills() { return teamKills; }, HEROES, Net, hits, get hitStop() { return hitStop; }, get cam() { return cam; }, _hit: (e, n) => damage(e, n, player), get now() { return now; }, get effects() { return effects; }, get projectiles() { return projectiles; } };
 })();
