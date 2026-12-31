@@ -111,7 +111,7 @@
       sup: { type: 'freeze', dmg: 950, radius: 300, dur: 2, name: '얼음 감옥', desc: '주변 적을 2초간 꽁꽁 얼려 버림' } },
     { id: 'nyx', name: '닉스', rarity: 'mythic', color: '#db2777', tags: '추적 단검 · 분신', hp: 3200, speed: 220,
       atk: { kind: 'homing', count: 2, spread: 0.35, dmg: 400, range: 500, speed: 850, reload: 1.1, r: 8 },
-      sup: { type: 'clone', name: '그림자 분신', desc: '시간 제한 없이 함께 싸우는 분신 2명을 불러냄 (개수 제한 없음, 닉스가 쓰러지면 사라짐)' } },
+      sup: { type: 'clone', name: '그림자 분신', desc: '시간 제한 없이 함께 싸우는 분신 2명을 불러냄. 분신도 닉스의 기술과 궁극기를 씀 (분신의 분신은 더 약함, 닉스가 쓰러지면 모두 사라짐)' } },
     { id: 'sol', name: '솔', rarity: 'legend', color: '#fde68a', tags: '태양구 · 태양 강림', hp: 3900, speed: 195,
       atk: { kind: 'sunorb', count: 1, dmg: 500, range: 520, speed: 520, reload: 1.4, r: 15, blast: 95, heal: 360 },
       sup: { type: 'solar', radius: 210, dmg: 1950, name: '태양 강림', desc: '잠시 뒤 햇빛 기둥이 내려와 적은 태우고 아군은 회복' } },
@@ -1390,6 +1390,10 @@
   function trySuper(e, ang, aimDist) {
     if (Net.guest) return Net.act('super', ang, aimDist);
     if (!e.alive || e.charge < 1 || e.dashT > 0 || e.stunT > 0) return false;
+    if (e.isClone) { // 분신은 자기가 만든 작은 분신이 남아 있거나, 작은 분신이 모두 10명이면 기다림
+      const minis = entities.filter((o) => o.alive && o.isMini && o.owner === e.owner);
+      if (minis.length > 8 || minis.some((o) => o.maker === e)) return false;
+    }
     e.charge = 0; e.lastAttack = now; e.aim = ang;
     const atk = e.hero.atk, sup = e.hero.sup;
     effects.push({ kind: 'ring', x: e.x, y: e.y, r: e.r, maxR: e.r + 50, t: 0, dur: 0.35, color: '#fde047' });
@@ -1659,12 +1663,15 @@
         if (player && dist(e, player) < 800) cam.shake = Math.min(12, cam.shake + 4);
         break;
       case 'clone': {
-        // 분신은 시간 제한도, 개수 제한도 없음
+        // 닉스가 부르는 분신은 시간 제한도, 개수 제한도 없음. 분신이 부르면 더 작고 약한 분신이 나오고, 작은 분신은 궁극기를 못 씀
+        const mini = !!e.isClone, own = mini ? e.owner : e, k = mini ? 0.6 : 0.35;
         for (const sd of [-1, 1]) {
           let x = e.x - Math.sin(ang) * 60 * sd, y = e.y + Math.cos(ang) * 60 * sd;
           if (!isFree(x, y, e.r)) { x = e.x; y = e.y; }
-          const c = makeEntity(e.hero, e.team, x, y, { isBot: true, hpMul: 0.35 * (e.maxHp / e.hero.hp), dmgMul: e.dmgMul * 0.35, rate: 0.8, inacc: 0.2 });
-          Object.assign(c, { isClone: true, owner: e, life: Infinity, chargeNeed: Infinity, techCd: 999, aim: e.aim });
+          const c = makeEntity(e.hero, e.team, x, y, { isBot: true, hpMul: k * (e.maxHp / e.hero.hp), dmgMul: e.dmgMul * k, rate: 0.8, inacc: 0.2 });
+          Object.assign(c, { isClone: true, isMini: mini, maker: e, owner: own, life: Infinity, aim: e.aim,
+            techCd: rand(2, 6), evoSkill: own.evoSkill, evoCd: rand(1, 5), awakenSkill: own.awakenSkill, awCd: rand(8, 16), skillHaste: own.skillHaste });
+          if (mini) { c.chargeNeed = Infinity; c.r = 19; }
           entities.push(c);
           burst(x, y, '#a855f7', 12);
         }
@@ -1871,7 +1878,7 @@
         fx({ kind: 'portal', x: e.x, y: e.y, dur: 0.5, color: A.color });
         timers.push({ t: 0.12, fn: () => {
           if (!e.alive || !t.alive) return;
-          damage(t, Math.max(900, base * 1.2) * e.dmgMul + t.maxHp * 0.25, e, true);
+          damage(t, Math.max(900, base * 1.2) * e.dmgMul + t.maxHp * (e.isMini ? 0.04 : e.isClone ? 0.08 : 0.25), e, true);
           fx({ kind: 'slash', x: t.x, y: t.y, ang: e.aim, r: 75, spread: 1.3, dur: 0.35, color: A.color, dir: 1 });
           fx({ kind: 'boom', x: t.x, y: t.y, r: 70, dur: 0.4, color: '#7c3aed' });
           if (near(t)) cam.shake = Math.min(14, cam.shake + 6);
@@ -2296,6 +2303,8 @@
       const blocked = !atk.lob && segBlocked(e.x, e.y, target.x, target.y);
       let f = d > pref ? 1 : d < pref * 0.6 ? -0.85 : 0;
       if (blocked) f = 0.9; // 벽에 막히면 돌아서 접근
+      const sneak = e.isClone && e.cloakT > 0.4; // 은신한 분신은 들키지 않게 다가간 뒤에 공격
+      if (sneak) f = d > 90 ? 1 : 0;
       if (ai.retreat && !(e.hero.sup.type === 'heal' && e.charge >= 1)) f = -1.1;
       const strafeW = blocked ? 1.0 : 0.55 + skill * 0.3;
       let mx = ux * f - uy * ai.strafe * strafeW, my = uy * f + ux * ai.strafe * strafeW;
@@ -2315,7 +2324,7 @@
       e.aim = ang;
       const aimDist = Math.hypot(ax - e.x, ay - e.y);
       // 벽에 막히면 쏘지 않음 · 후퇴 중엔 가까이 붙은 적에게만 반격 · 탄약 1발은 아껴 두기(실력 좋은 봇)
-      const holdFire = blocked || (ai.retreat && d > 260) || (skill > 0.6 && e.ammo < 1.5 && d > atk.range * 0.8);
+      const holdFire = blocked || (sneak && d > 130) || (ai.retreat && d > 260) || (skill > 0.6 && e.ammo < 1.5 && d > atk.range * 0.8);
       if (!holdFire && d < atk.range * 0.95 && ai.shootT <= 0 && e.ammo >= 1) {
         if (tryAttack(e, ang, aimDist)) ai.shootT = ai.rate * rand(0.6, 1.4);
       }
@@ -2987,7 +2996,7 @@
   // 초대를 수락하면 '파티'가 되어 서로의 로비에 나란히 서고, 초대한 쪽이 시작하면 같이 경기에 들어감.
   // 서버는 초대와 연결 정보 교환을 맡고, 경기 데이터는 두 기기 사이를 바로 오감.
   // 와이파이가 달라 바로 이을 수 없으면 중계 서버(/ws)를 거쳐 오감 (Relay).
-  const NET_VERSION = 5;
+  const NET_VERSION = 6;
   const DUEL_TARGET = 5, DUEL_TIME = 120;
   const NET_KINDS = {
     duel: { name: '1대1 결투', sub: `결투장에서 둘이서만! 먼저 ${DUEL_TARGET}킬`, friendTeam: 1, map: 'duel' },
@@ -2997,7 +3006,7 @@
   const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
   // 매 프레임 줄어드는 값: 받는 쪽도 스스로 줄이므로 예상과 달라질 때만 보냄
   const NET_TIMERS = new Set(['cd', 'techCd', 'evoCd', 'awCd', 'flash', 'shieldT', 'slowT', 'stunT', 'invulnT', 'counterT', 'jumpT', 'cloakT', 'frenzyT', 'burnT', 'frozenT', 'mirrorT', 'giantT', 'dashT']);
-  const ENT_ONCE = ['team', 'isTurret', 'isClone', 'isBot', 'skin', 'evo', 'evoSkill', 'awakenSkill', 'awakened', 'passive', 'maxAmmo', 'nick'];
+  const ENT_ONCE = ['team', 'isTurret', 'isClone', 'isMini', 'isBot', 'skin', 'evo', 'evoSkill', 'awakenSkill', 'awakened', 'passive', 'maxAmmo', 'nick'];
   const ENT_LIVE = ['x', 'y', 'vx', 'vy', 'aim', 'hp', 'maxHp', 'r', 'alive', 'charge', 'ammo', 'reloadT', 'inBush', 'lastAttack', 'lastShot', 'techPose', 'techT0', 'techDur', 'respawnAt', 'kbx', 'kby', 'netKills', 'netScore', ...NET_TIMERS];
   const SHOT_ONCE = ['kind', 'color', 'team', 'lob', 'x0', 'y0', 'tx', 'ty', 't', 'dur', 'radius', 'palm', 'x', 'y', 'vx', 'vy', 'r'];
   const INTERP = 0.075;
@@ -6234,16 +6243,16 @@
         ud.rig.position.y = (moving && !paused ? Math.abs(Math.sin(now * 14)) * 4 : 0)
           + (e.jumpT > 0 ? Math.sin((1 - e.jumpT / 0.42) * Math.PI) * 70 : 0)
           + (e === showcase || e === buddy ? Math.abs(Math.sin(now * 2.2 + (e === buddy ? 1 : 0))) * 6 : 0);
-        const op = (e.team === 0 && e.inBush ? 0.5 : 1) * (e.isClone ? 0.6 : 1) * (e.cloakT > 0 ? 0.28 : 1);
+        const op = (e.team === 0 && e.inBush ? 0.5 : 1) * (e.isClone ? 0.6 : 1) * (e.cloakT > 0 ? (e.isClone ? 0.6 : 0.28) : 1); // 내 분신은 은신해도 나에게는 잘 보이게
         for (const m of ud.mats) m.opacity = op;
-        ud.body.emissive.setHex(e.flash > 0 ? 0xffffff : e.frozenT > 0 ? 0x0c4a6e : e.burnT > 0 ? 0x7c2d12 : e.slowT > 0 ? 0x1e4a7a : e.isClone ? 0x3b0764 : (ud.skinGlow ? (Math.sin(now * 3) > -0.2 ? ud.skinGlow : 0x000000) : 0x000000));
+        ud.body.emissive.setHex(e.flash > 0 ? 0xffffff : e.frozenT > 0 ? 0x0c4a6e : e.burnT > 0 ? 0x7c2d12 : e.slowT > 0 ? 0x1e4a7a : e.isClone ? (e.cloakT > 0 ? 0x7c3aed : 0x3b0764) : (ud.skinGlow ? (Math.sin(now * 3) > -0.2 ? ud.skinGlow : 0x000000) : 0x000000));
         if (ud.ice) ud.ice.visible = e.frozenT > 0;
         // 등장 시 톡 튀어나오기 + 맞으면 찌그러짐 + 숨쉬기
         const age = Math.max(0, now - ud.born), pop = age < 0.3 ? 1 + 1.6 * Math.pow(age / 0.3 - 1, 3) + 0.6 * Math.pow(age / 0.3 - 1, 2) : 1;
         if (e.flash > 0) ud.rig.scale.set(1.12 * pop, 0.86 * pop, 1.12 * pop);
         else ud.rig.scale.set(pop, pop * (1 + Math.sin(now * 3.2 + e.x * 0.01) * 0.018), pop);
         // 타이니 거인화: 몸이 서서히 커짐
-        ud.gk = (ud.gk || 1) + ((e.giantT > 0 ? 1.45 : 1) - (ud.gk || 1)) * 0.15;
+        ud.gk = (ud.gk || 1) + ((e.giantT > 0 ? 1.45 : e.isMini ? 0.75 : 1) - (ud.gk || 1)) * 0.15;
         if (ud.gk !== 1) ud.rig.scale.multiplyScalar(ud.gk);
         for (const f of ud.anims) f(paused ? 0 : now, e);
         if (ud.limbs.pivot) poseActor(e, ud.limbs, moving);
@@ -6927,7 +6936,7 @@
         if (Math.random() < 0.5 && !paused) effects.push({ kind: 'spark', x: e.x + rand(-16, 16), y: e.y + rand(-16, 16), vx: rand(-20, 20), vy: rand(-110, -60), t: 0, dur: 0.35, color: '#f87171', size: 4 });
       }
       if (e.cloakT > 0) {
-        ctx.strokeStyle = 'rgba(167,139,250,0.55)'; ctx.lineWidth = 2; ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = e.isClone ? 'rgba(196,181,253,0.95)' : 'rgba(167,139,250,0.55)'; ctx.lineWidth = e.isClone ? 3 : 2; ctx.setLineDash([6, 6]);
         groundPath(arcPts(e.x, e.y, e.r + 10, now * 2, now * 2 + Math.PI * 2, 24)); ctx.stroke(); ctx.setLineDash([]);
       }
     }
