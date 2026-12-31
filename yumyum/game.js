@@ -29,8 +29,7 @@ const sfx = {
   ouch() { tone(700, 200, .28, 'square', .09); },
   hot() { tone(300, 1200, .4, 'sawtooth', .08); },
   bite() { tone(rand(210, 270), 90, .06, 'square', .06); },
-  swing() { tone(260, 520, .09, 'triangle', .14); },
-  punch() { tone(150, 45, .16, 'square', .22); tone(620, 1500, .3, 'sine', .12); },
+  whack() { tone(150, 45, .16, 'square', .22); tone(620, 1500, .3, 'sine', .12); },
   star() { for (let i = 0; i < 7; i++) tone(pitch(i + 3), pitch(i + 3), .16, 'sine', .2, ac && ac.currentTime + i * .05); },
   tick() { tone(900, 900, .05, 'sine', .15); },
   end() { [7, 5, 4, 2, 0].forEach((n, i) => tone(pitch(n), pitch(n), .35, 'triangle', .2, ac && ac.currentTime + i * .16)); },
@@ -70,7 +69,7 @@ function beads(dough, edge) { // 몸통 한 마디 그림 두 가지: 설탕 줄
 const SKINS = [['나', '#d07008', '#7d4300'], ...RIVALS].map(([name, dough, edge]) => ({ name, dough, edge, beads: beads(dough, edge) }));
 const thick = m => 21 + 25 * (1 - Math.exp(-m / 260));
 function makeSnake(skin, m, x, y) {
-  const s = { ...skin, m, x, y, a: rand(0, TAU), r: thick(m), trail: [], rem: 0, segs: [], gulps: [], hat: 0, mood: Math.random(), wantA: 0, think: 0, go: false, stun: 0, guard: 0, safe: 2.5, star: 0, hot: 0, chew: 0, puff: 0, mouth: 0, sq: 0, walk: rand(0, 6), fx: 0, fy: 0, drip: 0 };
+  const s = { ...skin, m, x, y, a: rand(0, TAU), r: thick(m), trail: [], rem: 0, segs: [], gulps: [], hat: 0, mood: Math.random(), wantA: 0, think: 0, go: false, guard: 0, safe: 2.5, star: 0, hot: 0, chew: 0, puff: 0, mouth: 0, sq: 0, walk: rand(0, 6), fx: 0, fy: 0, drip: 0 };
   s.wantA = s.a; for (let i = 60; i >= 0; i--) s.trail.push([x - Math.cos(s.a) * i * STEP, y - Math.sin(s.a) * i * STEP]);
   layout(s); return s;
 }
@@ -87,10 +86,10 @@ function spot(far) { // 다른 쿠키와 떨어진 자리
 }
 function addRival(m) {
   const free = SKINS.slice(1).filter(k => !S.snakes.some(s => s.name === k.name)); if (!free.length) return;
-  const s = makeSnake(free[Math.floor(Math.random() * free.length)], m, ...spot(500)); s.ai = true; s.hat = Math.random() < .5 ? Math.floor(rand(1, HATS.length)) : 0; S.snakes.push(s);
+  const s = makeSnake(free[Math.floor(Math.random() * free.length)], m, ...spot(500)); s.ai = true; s.safe = 1; s.hat = Math.random() < .5 ? Math.floor(rand(1, HATS.length)) : 0; S.snakes.push(s);
 }
 function reset() {
-  S = { t: 0, zoom: 1, cx: 0, cy: 0, count: 0, combo: 0, comboT: 0, bestCombo: 0, kills: 0, cool: 0, suck: 0, punch: 0, aim: 0, beeWait: 3, shake: 0, foods: [], bees: [], bits: [], texts: [], fresh: [], snakes: [], wait: [], top: 1 };
+  S = { t: 0, zoom: 1, cx: 0, cy: 0, count: 0, combo: 0, comboT: 0, bestCombo: 0, kills: 0, cool: 0, suck: 0, beeWait: 3, shake: 0, foods: [], bees: [], bits: [], texts: [], fresh: [], snakes: [], wait: [], top: 1 };
   S.me = makeSnake(SKINS[0], mode === 'title' ? 60 : 10, 0, 0); S.me.hat = save.hat; S.me.ai = mode === 'title'; S.snakes.push(S.me); S.zoom = targetZoom();
   for (let i = 0; i < RIVALS.length; i++) addRival(i < 7 ? rand(8, 30) : rand(40, 150));
   for (let i = 0; i < FOOD_COUNT; i++) spawn(true);
@@ -131,17 +130,10 @@ function eat(s, o) {
 }
 function suck() {
   if (mode !== 'play' || S.cool > 0) return;
-  S.cool = 6; S.suck = .8; sfx.suck(); for (const b of S.bees) if (Math.hypot(b.x - S.me.x, b.y - S.me.y) < 260) { b.dizzy = 3; b.chase = 0; }
-}
-// 퍽! 가까운 벌이나 다른 쿠키의 머리를 알아서 겨눈다
-function punch() {
-  if (mode !== 'play' || S.punch) return;
-  const p = S.me; let near, nd = p.r * 3 + 60; for (const b of [...S.bees, ...S.snakes]) if (b !== p && !b.ko && !b.guard) { const d = Math.hypot(b.x - p.x, b.y - p.y); if (d < nd) { nd = d; near = b; } }
-  S.punch = .28; S.aim = near ? Math.atan2(near.y - p.y, near.x - p.x) : p.a; if (!near) { sfx.swing(); return; }
-  sfx.punch(); S.shake = .18; S.bits.push({ x: near.x, y: near.y, vx: 0, vy: 0, r: 34, t: 0, pow: 1 }); crumbs(near.x, near.y, near.dough || '#ffd24d', 12, 30); text('퍽!', near.x, near.y - 40, '#ffe066', 34);
-  const fx = near.x + Math.cos(S.aim) * 40, fy = near.y + Math.sin(S.aim) * 40;
-  if (near.segs) { near.stun = 1.1; near.guard = 2.5; const k = Math.min(9, near.m * .15); lose(near, k); for (let i = 0; i < 3; i++) drop(fx + rand(-50, 50), fy + rand(-50, 50), k / 3); }
-  else { S.beeWait = 5; Object.assign(near, { ko: .9, a: S.aim, dizzy: 1, chase: 0 }); const o = food(HONEY, fx, fy, 22); o.wob = 1; S.foods.push(o); }
+  S.cool = 6; S.suck = .8; sfx.suck(); for (const b of S.bees) if (!b.ko && Math.hypot(b.x - S.me.x, b.y - S.me.y) < 300) { // 가까운 벌은 바람에 휙 날아가며 꿀단지를 떨어뜨린다
+    const a = Math.atan2(b.y - S.me.y, b.x - S.me.x); Object.assign(b, { ko: .9, a, dizzy: 1, chase: 0 }); S.beeWait = 5; sfx.whack();
+    S.bits.push({ x: b.x, y: b.y, vx: 0, vy: 0, r: 30, t: 0, pow: 1 }); const o = food(HONEY, b.x, b.y, 22); o.wob = 1; S.foods.push(o);
+  }
 }
 function die(s, by) {
   if (s.dead) return; s.dead = true; const all = [[s.x, s.y], ...s.segs], n = Math.min(45, 4 + Math.round(s.m * .22)); // 몸이 음식으로 흩어진다
@@ -155,12 +147,12 @@ function die(s, by) {
 const keys = {}; let mouse = null, stick = null, held = false;
 addEventListener('keydown', e => {
   keys[e.code] = true; if (e.code.startsWith('Arrow')) mouse = null;
-  if (mode === 'play') { if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) suck(); } if (e.code === 'KeyX' && !e.repeat) punch(); if (e.code === 'Escape' || e.code === 'KeyP') pause(); }
+  if (mode === 'play') { if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) suck(); } if (e.code === 'Escape' || e.code === 'KeyP') pause(); }
   else if (mode === 'pause' && e.code === 'Escape') resume();
 });
 addEventListener('keyup', e => keys[e.code] = false);
 cv.addEventListener('pointerdown', e => {
-  audio(); if (e.pointerType === 'mouse') { mouse = { x: e.clientX, y: e.clientY }; held = true; punch(); }
+  audio(); if (e.pointerType === 'mouse') { mouse = { x: e.clientX, y: e.clientY }; held = true; }
   else if (!stick) { stick = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY }; try { cv.setPointerCapture(e.pointerId); } catch (_) {} }
 });
 addEventListener('pointermove', e => {
@@ -172,10 +164,8 @@ addEventListener('pointermove', e => {
 });
 const lift = e => { if (e.pointerType === 'mouse') held = false; if (stick && stick.id === e.pointerId) stick = null; if (dash === e.pointerId) dash = null; };
 let dash = null; addEventListener('pointerup', lift); addEventListener('pointercancel', lift);
-for (const [id, act] of [['suck', suck], ['punch', punch]]) {
-  $(id).addEventListener('pointerdown', e => { e.preventDefault(); audio(); act(); });
-  $(id).addEventListener('click', e => { if (e.detail === 0) act(); });
-}
+$('suck').addEventListener('pointerdown', e => { e.preventDefault(); audio(); suck(); });
+$('suck').addEventListener('click', e => { if (e.detail === 0) suck(); });
 $('dash').addEventListener('pointerdown', e => { e.preventDefault(); audio(); dash = e.pointerId; });
 document.addEventListener('contextmenu', e => e.preventDefault());
 function steer(s) {
@@ -196,18 +186,18 @@ function brain(s) {
   else { let best = 0; for (const o of S.foods) if (!o.eat && o.f !== CHILI) { const dx = o.x - s.x, dy = o.y - s.y; if (Math.abs(dx) > 480 || Math.abs(dy) > 480) continue; const d = Math.hypot(dx, dy), i = FOODS.indexOf(o.f), v = (i < 0 ? 10 : VALUE[i] + 1) / (d + 60) * (Math.cos(Math.atan2(dy, dx) - s.a) + 1.5); if (v > best) { best = v; want = Math.atan2(dy, dx); } } }
   if (Math.hypot(s.x, s.y) > ARENA - 170) want = Math.atan2(-s.y, -s.x);
   const room = a => { for (const k of [45, 95, 150, 215]) { const x = s.x + Math.cos(a) * k, y = s.y + Math.sin(a) * k; for (const n of near) if (Math.hypot(n[0] - x, n[1] - y) < n[2] + s.r + 8) return k; } return 999; };
-  if (near.length && Math.random() > .04) { let bd = -1, ba = want; for (const o of [0, .4, -.4, .8, -.8, 1.3, -1.3, 1.9, -1.9, 2.7]) { const d = room(want + o); if (d > bd) { bd = d; ba = want + o; } if (d === 999) break; } want = ba; }
+  if (near.length && Math.random() > .1) { let bd = -1, ba = want; for (const o of [0, .4, -.4, .8, -.8, 1.3, -1.3, 1.9, -1.9, 2.7]) { const d = room(want + o); if (d > bd) { bd = d; ba = want + o; } if (d === 999) break; } want = ba; }
   s.wantA = want;
 }
 
 // ── 매 순간 ──
 const biteOf = o => Math.min(2, Math.floor(o.eat * 3));
 function move(s, dt) {
-  for (const k of ['stun', 'guard', 'safe', 'star', 'hot', 'chew']) s[k] = Math.max(0, s[k] - dt);
+  for (const k of ['guard', 'safe', 'star', 'hot', 'chew']) s[k] = Math.max(0, s[k] - dt);
   s.puff = Math.max(0, s.puff - dt * 1.1); s.sq = Math.max(0, s.sq - dt * .8); s.r = lerp(s.r, thick(s.m), 1 - Math.exp(-dt * 4));
   if (s.ai) { if ((s.think -= dt) <= 0) brain(s); } else steer(s);
-  const fast = s.go && s.m > 8 && !s.stun; if (fast) { lose(s, dt * 2.2); if ((s.drip += dt) > .45) { s.drip = 0; const t = s.segs[s.segs.length - 1]; drop(t[0], t[1], 1); } }
-  s.fast = fast; const v = SPEED * (s.stun ? .3 : 1) * (s.hot ? 1.5 : 1) * (fast ? 1.7 : 1);
+  const fast = s.go && s.m > 8; if (fast) { lose(s, dt * 2.2); if ((s.drip += dt) > .45) { s.drip = 0; const t = s.segs[s.segs.length - 1]; drop(t[0], t[1], 1); } }
+  s.fast = fast; const v = SPEED * (s.hot ? 1.5 : 1) * (fast ? 1.7 : 1);
   const da = Math.atan2(Math.sin(s.wantA - s.a), Math.cos(s.wantA - s.a)), turn = (fast ? 4.6 : 4) * 21 / (s.r * .4 + 12.6) * dt; s.a += clamp(da, -turn, turn);
   const ox = s.x, oy = s.y; s.x += Math.cos(s.a) * v * dt; s.y += Math.sin(s.a) * v * dt;
   const d = Math.hypot(s.x, s.y), lim = ARENA - s.r * 1.2; if (d > lim) { s.x *= lim / d; s.y *= lim / d; } // 울타리는 따라 미끄러진다
@@ -217,13 +207,15 @@ function move(s, dt) {
   s.gulps = s.gulps.map(g => g + dt * 17).filter(g => g < s.segs.length + 2); layout(s);
 }
 function update(dt) {
-  S.t += dt; for (const k of ['cool', 'suck', 'comboT', 'shake', 'punch', 'beeWait']) S[k] = Math.max(0, S[k] - dt); if (!S.comboT) S.combo = 0;
+  S.t += dt; for (const k of ['cool', 'suck', 'comboT', 'shake', 'beeWait']) S[k] = Math.max(0, S[k] - dt); if (!S.comboT) S.combo = 0;
   const me = S.me; if (mode === 'title') me.safe = 1;
   for (const s of S.snakes) move(s, dt);
   // 머리가 남의 몸에 닿으면 바사삭
-  for (const s of S.snakes) { if (s.dead || s.safe || s.star) continue;
-    for (const o of S.snakes) { if (o === s || o.dead || o.safe || (Math.hypot(o.x - s.x, o.y - s.y) > (o.segs.length + 3) * o.r * 1.25)) continue;
-      const hit = s.r * .6 + o.r * .85; let bang = Math.hypot(o.x - s.x, o.y - s.y) < hit && s.m <= o.m;
+  // 내 몸에 부딪힌 쿠키를 먼저 따져서, 동시에 닿으면 내가 이긴다. 별사탕 무적은 나만 쓴다
+  for (const s of [...S.snakes.filter(s => s !== me), me]) { if (s.dead || s.safe || (s === me && s.star)) continue;
+    for (const o of S.snakes) { if (o === s || o.dead || (o.safe && o !== me) || (Math.hypot(o.x - s.x, o.y - s.y) > (o.segs.length + 3) * o.r * 1.25)) continue;
+      const hit = o === me ? s.r * 1.1 + o.r * .95 : s.r * .6 + o.r * .85; // 상대는 닿기만 해도, 나는 조금 봐준다
+      let bang = Math.hypot(o.x - s.x, o.y - s.y) < hit && s.m <= o.m;
       for (let i = 1; !bang && i < o.segs.length; i++) bang = Math.hypot(o.segs[i][0] - s.x, o.segs[i][1] - s.y) < hit;
       if (bang) { die(s, o); break; } } }
   S.snakes = S.snakes.filter(s => !s.dead); S.wait = S.wait.filter(t => t > S.t || (addRival(rand(8, 60)), false));
@@ -241,7 +233,7 @@ function update(dt) {
     for (const s of S.snakes) {
       const dx = s.x - o.x, dy = s.y - o.y, far = s === me && S.suck ? 330 : s.star ? 170 : 0; if (Math.abs(dx) > 340 || Math.abs(dy) > 340) continue;
       const d = Math.hypot(dx, dy) || 1, ok = o.f !== CHILI; if (far && ok && d < far) { const v = Math.min(d, 620 * dt); o.x += dx / d * v; o.y += dy / d * v; }
-      if (ok && d < s.r * 2.4 + o.r) s.open = 1; if (d < s.r * 1.15 + o.r * .6 && !s.stun) { o.eat = .001; o.by = s; break; }
+      if (ok && d < s.r * 2.4 + o.r) s.open = 1; if (d < s.r * 1.15 + o.r * .6) { o.eat = .001; o.by = s; break; }
     }
     return true;
   });
@@ -285,10 +277,9 @@ function drawBody(s) {
 function drawHead(s) {
   const me = s === S.me; if (!seen(s.x, s.y, 120)) return; const R = s.r * 1.45;
   if ((s.guard && me) && Math.floor(S.t * 12) % 2 && !calm) g.globalAlpha = .55;
-  drawHamster(g, s.x, s.y - s.r * .15, R, { dough: s.dough, edge: s.edge, fx: s.fx, fy: s.fy, walk: s.walk, mouth: s.mouth, puff: s.puff, chew: s.chew ? Math.sin(S.t * 15) : 0, sq: s.sq + (s.chew && !calm ? Math.sin(S.t * 30) * .035 : 0), hot: s.hot > 0, happy: s.star > 0, blink: s.stun > 0 || (S.t + s.mood * 3) % 3.4 < .13, hat: s.hat });
+  drawHamster(g, s.x, s.y - s.r * .15, R, { dough: s.dough, edge: s.edge, fx: s.fx, fy: s.fy, walk: s.walk, mouth: s.mouth, puff: s.puff, chew: s.chew ? Math.sin(S.t * 15) : 0, sq: s.sq + (s.chew && !calm ? Math.sin(S.t * 30) * .035 : 0), hot: s.hot > 0, happy: s.star > 0, blink: (S.t + s.mood * 3) % 3.4 < .13, hat: s.hat });
   g.globalAlpha = 1; if (s.safe && mode !== 'title') { g.strokeStyle = '#ffffffc0'; g.lineWidth = 4; g.beginPath(); g.arc(s.x, s.y, R * 1.25, 0, TAU); g.stroke(); }
   if (s.hot) for (let i = 0; i < 5; i++) { const k = (S.t * 2.4 + i / 5) % 1, D = R * (.8 + k * 1.3); g.fillStyle = ['#ff6b3d', '#ffb13d', '#ffe066'][i % 3]; g.globalAlpha = 1 - k; g.beginPath(); g.arc(s.x + Math.cos(s.a) * D, s.y + Math.sin(s.a) * D, R * (.12 + k * .22), 0, TAU); g.fill(); g.globalAlpha = 1; }
-  if (me && S.punch) drawPunch(g, s.x, s.y, R, S.aim, Math.sin(S.punch / .28 * Math.PI));
 }
 function label(t, x, y, size, color) { g.font = `${size}px Jua, sans-serif`; g.lineWidth = size * .28; g.strokeStyle = INK; g.strokeText(t, x, y); g.fillStyle = color; g.fillText(t, x, y); }
 function draw() {
@@ -347,7 +338,7 @@ function hud() {
   const all = [...S.snakes].sort((a, b) => b.m - a.m), my = all.indexOf(S.me); S.top = Math.min(S.top, my + 1); put('rank0', `${my + 1}등, 잡은 쿠키 ${S.kills}`);
   $('board').replaceChildren(...all.slice(0, H < 480 || W < 500 ? 3 : 5).map(s => { const d = document.createElement('li'), i = document.createElement('i'), b = document.createElement('b'); i.style.background = s.dough; b.textContent = long(s.m); if (s === S.me) d.className = 'me'; d.append(i, s.name, b); return d; }));
 }
-function show(name) { for (const id of ['title', 'paused', 'over', 'book']) $(id).hidden = id !== name; for (const id of ['hud', 'punch', 'suck', 'dash']) $(id).hidden = mode !== 'play'; }
+function show(name) { for (const id of ['title', 'paused', 'over', 'book']) $(id).hidden = id !== name; for (const id of ['hud', 'suck', 'dash']) $(id).hidden = mode !== 'play'; }
 function play() { audio(); mode = 'play'; mouse = stick = dash = null; held = false; shown = {}; reset(); S.top = 99; show(); hud(); say('냠냠 시작!', '#fff', 38); document.activeElement?.blur(); }
 function pause() { if (mode !== 'play') return; mode = 'pause'; stick = dash = null; held = false; store(); show('paused'); $('resume').focus(); }
 function resume() { mode = 'play'; show(); document.activeElement?.blur(); }

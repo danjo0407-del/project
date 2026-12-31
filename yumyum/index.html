@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>냠냠 햄찌</title>
-<meta name="claude:search" content="음식을 먹을수록 몸이 길어지는 쿠키 지렁이 게임. 손그림 진저브레드 쿠키를 움직여 블루베리부터 케이크까지 먹고, 알록달록한 AI 쿠키 열두 마리와 길이 순위를 겨룹니다. 남의 몸에 머리를 부딪히면 끝나고 시간 제한은 없습니다. 벌 때리기, 빨리 달리기, 후루룩 빨아들이기, 음식 도감과 모자가 있고 민트색 피크닉 매트 위의 귀여운 그림체입니다. 키보드, 마우스, 터치. Cute snake.io, slither.io style cookie snake game.">
+<meta name="claude:search" content="음식을 먹을수록 몸이 길어지는 쿠키 지렁이 게임. 손그림 진저브레드 쿠키를 움직여 블루베리부터 케이크까지 먹고, 알록달록한 AI 쿠키 열두 마리와 길이 순위를 겨룹니다. 남의 몸에 머리를 부딪히면 끝나고 시간 제한은 없습니다. 빨리 달리기, 벌도 날리는 후루룩 빨아들이기, 음식 도감과 모자가 있고 민트색 피크닉 매트 위의 귀여운 그림체입니다. 키보드, 마우스, 터치. Cute snake.io, slither.io style cookie snake game.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
 <style>
@@ -26,8 +26,7 @@ button:focus-visible{outline:4px solid #2f7fd8;outline-offset:3px}
 #board li{display:flex;align-items:center;gap:6px}#board b{margin-left:auto;font-weight:400;padding-left:8px}#board .me{color:var(--red)}
 #board i{width:13px;height:13px;border-radius:50%;border:2px solid var(--ink)}
 #btns{display:flex;gap:8px}
-#dash{position:fixed;right:calc(max(20px,4vw) + 8px);bottom:146px;width:88px;height:88px;padding:0;font-size:22px;background:#7fd0f2;touch-action:none}
-#punch{position:fixed;right:calc(max(20px,4vw) + 116px);bottom:28px;width:88px;height:88px;padding:0;font-size:22px;background:#e8953a;touch-action:none}
+#dash{position:fixed;right:calc(max(20px,4vw) + 116px);bottom:28px;width:88px;height:88px;padding:0;font-size:22px;background:#7fd0f2;touch-action:none}
 #suck{position:fixed;right:max(20px,4vw);bottom:28px;width:104px;height:104px;padding:0;font-size:22px;background:var(--butter);overflow:hidden;touch-action:none}
 #suck i{position:absolute;inset:0;background:#5a322655;transform-origin:top;transform:scaleY(0)}
 #suck span{position:relative}
@@ -49,7 +48,7 @@ h1{margin:0;font-weight:400;font-size:clamp(56px,13vmin,112px);line-height:1;col
 .grid .no canvas{filter:brightness(0);opacity:.2}
 .grid button.on{border-color:var(--red);background:#fff}
 @media(max-width:480px){.pill{padding:5px 10px}#len{font-size:22px}#board{font-size:13px;min-width:130px}}
-@media(max-height:480px){h1{font-size:52px}#nap{display:none}.card{padding:14px 20px}#suck{width:88px;height:88px;bottom:16px}#punch{right:calc(max(20px,4vw) + 100px);bottom:16px}#dash{width:72px;height:72px;bottom:116px}}
+@media(max-height:480px){h1{font-size:52px}#nap{display:none}.card{padding:14px 20px}#suck{width:88px;height:88px;bottom:16px}#dash{right:calc(max(20px,4vw) + 100px);bottom:16px}}
 </style>
 </head>
 <body>
@@ -62,14 +61,13 @@ h1{margin:0;font-weight:400;font-size:clamp(56px,13vmin,112px);line-height:1;col
     <button id="pause" aria-label="잠깐 멈추기"><svg width="22" height="22" viewBox="0 0 22 22" stroke="currentColor" stroke-width="5" stroke-linecap="round"><path d="M6 4v14M16 4v14"/></svg></button>
   </div>
 </div>
-<button id="punch" hidden aria-label="벌 때리기">퍽!</button>
 <button id="dash" hidden aria-label="누르고 있으면 빨리 달리기">쌩!</button>
 <button id="suck" hidden aria-label="후루룩 빨아들이기"><i id="cool"></i><span>후루룩!</span></button>
 
 <section class="screen" id="title">
   <h1>냠냠 햄찌</h1>
   <div>
-    <p>먹을수록 길어져요. 다른 쿠키의 몸에 머리를 부딪히면 바사삭! 내 몸으로 앞을 막아 잡아 보세요. 마우스, 방향키, 화면 끌기로 움직이고 클릭(X)은 퍽, 꾹 누르기(Shift)는 쌩, 스페이스는 후루룩!</p>
+    <p>먹을수록 길어져요. 다른 쿠키의 몸에 머리를 부딪히면 바사삭! 내 몸으로 앞을 막아 잡아 보세요. 마우스, 방향키, 화면 끌기로 움직이고 꾹 누르기(Shift)는 쌩, 스페이스는 후루룩! 후루룩은 벌도 날려 버려요.</p>
     <div class="row"><button class="big" id="start">먹으러 가기</button><button id="bookBtn">도감과 모자</button></div>
   </div>
 </section>

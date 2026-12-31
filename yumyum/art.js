@@ -175,13 +175,6 @@ function drawHamster(c, x, y, r, o) {
   c.restore();
 }
 
-// 쿠키 주먹: k는 0~1로 뻗은 정도
-function drawPunch(c, x, y, r, a, k) {
-  const L = r * (.5 + k * 1.9), X = x + Math.cos(a) * L, Y = y + Math.sin(a) * L, arm = c => { c.moveTo(x + Math.cos(a) * r * .5, y + Math.sin(a) * r * .5); c.lineTo(X, Y); };
-  curve(c, '#7d4300', r * .5, arm); shape(c, '#7d4300', oval(X, Y, r * .43), 0); curve(c, '#d07008', r * .3, arm); shape(c, '#d07008', oval(X, Y, r * .33), 0);
-  c.save(); c.translate(X, Y); c.rotate(a); curve(c, '#f7f3ea', r * .06, c => { for (const d of [-.42, -.6]) { c.moveTo(r * d, -r * .12); c.quadraticCurveTo(r * (d + .08), 0, r * d, r * .12); } }); c.restore();
-}
-
 function drawBee(c, x, y, r, t, flip, dizzy) {
   c.save(); c.translate(x, y); c.scale(r / 60 * flip, r / 60); c.rotate(Math.sin(t * 6) * .1);
   for (const d of [-1, 1]) shape(c, '#e9fbffd0', oval(-6 + d * 14, -52, 17, 28, d * .4 + Math.sin(t * 45) * .25), 4);
