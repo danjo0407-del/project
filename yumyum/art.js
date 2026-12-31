@@ -149,7 +149,7 @@ function cookiePath(c) {
 // 주인공 쿠키. r=몸 반지름, o: fx,fy 보는 방향 / walk 걸음 / mouth 0~1 / puff 볼 / sleep / hot / fat / hat
 function drawHamster(c, x, y, r, o) {
   const s = r / 80, w = Math.sin(o.walk || 0), puff = o.puff || 0;
-  const edge = o.hot ? '#a02a12' : '#7d4300', dough = o.hot ? '#f0603a' : '#d07008';
+  const edge = o.hot ? '#a02a12' : o.edge || '#7d4300', dough = o.hot ? '#f0603a' : o.dough || '#d07008';
   c.save(); c.translate(x, y); c.scale(s, s);
   c.translate(0, 80); c.rotate(w * .09); c.scale(1 + Math.abs(w) * .03 + (o.sq || 0) + (o.fat || 0) * .08, 1 - Math.abs(w) * .03 - (o.sq || 0)); c.translate(0, -80); // 발을 딛고 뒤뚱뒤뚱
   c.scale(.108, .108); c.translate(-975, -870);
@@ -168,7 +168,7 @@ function drawHamster(c, x, y, r, o) {
   });
   for (const p of [[350, 1441], [427, 1462], [1660, 1412], [1573, 1478]]) shape(c, '#f7f3ea', oval(...p, 11), 0);
   c.translate((o.fx || 0) * 85, (o.fy || 0) * 45);
-  if (puff > .1) for (const d of [-1, 1]) shape(c, o.hot ? '#ff8a62' : '#e88d2c', oval(905 + d * (230 + puff * 50), 640, (90 + puff * 90) * (1 + d * (o.chew || 0) * .35), (70 + puff * 75) * (1 + d * (o.chew || 0) * .35)), 0);
+  if (puff > .1) for (const d of [-1, 1]) shape(c, '#ffffff38', oval(905 + d * (230 + puff * 50), 640, (90 + puff * 90) * (1 + d * (o.chew || 0) * .35), (70 + puff * 75) * (1 + d * (o.chew || 0) * .35)), 0);
   doodleFace(c, o);
   c.translate((o.fx || 0) * -85, (o.fy || 0) * -45);
   c.translate(1010, 90); c.rotate(-.27); c.scale(9.3, 9.3); HATS[o.hat || 0].draw(c);

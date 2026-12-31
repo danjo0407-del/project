@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <title>냠냠 햄찌</title>
-<meta name="claude:search" content="배고픈 진저브레드 쿠키를 움직여 음식을 먹고 점점 커지는 귀여운 2D 게임. 블루베리와 딸기에서 시작해 도넛, 푸딩, 햄버거, 피자, 거대한 케이크까지 먹습니다. 쫓아오는 꿀벌은 주먹으로 때려 날리고 꿀을 얻으며, 고추를 피하고 후루룩 빨아들이기를 쓰고, 음식 도감과 모자를 모읍니다. 민트색 체크 피크닉 매트 위의 말랑한 그림체이고 키보드, 마우스, 터치로 합니다. Cute gingerbread cookie character eating and growing arcade game.">
+<meta name="claude:search" content="음식을 먹을수록 몸이 길어지는 쿠키 지렁이 게임. 손그림 진저브레드 쿠키를 움직여 블루베리부터 케이크까지 먹고, 알록달록한 AI 쿠키 열두 마리와 길이 순위를 겨룹니다. 남의 몸에 머리를 부딪히면 끝나고 시간 제한은 없습니다. 벌 때리기, 빨리 달리기, 후루룩 빨아들이기, 음식 도감과 모자가 있고 민트색 피크닉 매트 위의 귀여운 그림체입니다. 키보드, 마우스, 터치. Cute snake.io, slither.io style cookie snake game.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&display=swap">
 <style>
 :root{--ink:#5a3226;--cream:#fffaf0;--red:#e8483f;--butter:#ffd15c}
-*{box-sizing:border-box;min-width:0}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;min-width:0}
 html,body{height:100%}
 body{margin:0;color-scheme:light;background:#c4ece0;color:var(--ink);font:17px/1.45 Jua,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;overflow:hidden;word-break:keep-all;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 #game{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
@@ -20,15 +20,13 @@ button:focus-visible{outline:4px solid #2f7fd8;outline-offset:3px}
 #hud{position:fixed;inset:12px 12px auto;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;pointer-events:none}
 #hud button{pointer-events:auto;width:48px;padding:0;display:grid;place-items:center}
 .pill{background:var(--cream);border:3px solid var(--ink);border-radius:20px;padding:6px 14px}
-#grow{width:min(230px,44vw);display:grid;grid-template-columns:minmax(0,1fr) 46px;align-items:center;gap:2px 8px}
-#grow canvas{width:46px;height:46px;grid-row:1/3;grid-column:2}
-.bar{height:14px;border:3px solid var(--ink);border-radius:9px;background:#fff;overflow:hidden}
-.bar i{display:block;height:100%;width:100%;background:var(--red);transform-origin:left;transform:scaleX(0)}
-#mid{text-align:center;line-height:1.1}
-#time{font-size:32px;display:block}
-#time.low{color:var(--red)}
-#score{font-size:17px}
+#left{display:grid;gap:8px;justify-items:start}
+#len{font-size:26px;line-height:1.1}#rank0{font-size:15px}
+#board{list-style:none;margin:0;font-size:15px;line-height:1.5;min-width:150px;background:#fffaf0d9}
+#board li{display:flex;align-items:center;gap:6px}#board b{margin-left:auto;font-weight:400;padding-left:8px}#board .me{color:var(--red)}
+#board i{width:13px;height:13px;border-radius:50%;border:2px solid var(--ink)}
 #btns{display:flex;gap:8px}
+#dash{position:fixed;right:calc(max(20px,4vw) + 8px);bottom:146px;width:88px;height:88px;padding:0;font-size:22px;background:#7fd0f2;touch-action:none}
 #punch{position:fixed;right:calc(max(20px,4vw) + 116px);bottom:28px;width:88px;height:88px;padding:0;font-size:22px;background:#e8953a;touch-action:none}
 #suck{position:fixed;right:max(20px,4vw);bottom:28px;width:104px;height:104px;padding:0;font-size:22px;background:var(--butter);overflow:hidden;touch-action:none}
 #suck i{position:absolute;inset:0;background:#5a322655;transform-origin:top;transform:scaleY(0)}
@@ -50,33 +48,33 @@ h1{margin:0;font-weight:400;font-size:clamp(56px,13vmin,112px);line-height:1;col
 .grid canvas{width:62px;height:62px;display:block;margin:0 auto 2px}
 .grid .no canvas{filter:brightness(0);opacity:.2}
 .grid button.on{border-color:var(--red);background:#fff}
-@media(max-width:480px){#score{font-size:15px}#time{font-size:27px}.pill{padding:5px 9px}#grow{width:38vw}#btns{flex-direction:column}}
-@media(max-height:480px){h1{font-size:52px}#nap{display:none}.card{padding:14px 20px}#suck{width:88px;height:88px;bottom:16px}#punch{right:calc(max(20px,4vw) + 100px);bottom:16px}}
+@media(max-width:480px){.pill{padding:5px 10px}#len{font-size:22px}#board{font-size:13px;min-width:130px}}
+@media(max-height:480px){h1{font-size:52px}#nap{display:none}.card{padding:14px 20px}#suck{width:88px;height:88px;bottom:16px}#punch{right:calc(max(20px,4vw) + 100px);bottom:16px}#dash{width:72px;height:72px;bottom:116px}}
 </style>
 </head>
 <body>
 <canvas id="game" aria-label="냠냠 햄찌 게임 화면"></canvas>
 
 <div id="hud" hidden>
-  <div class="pill" id="grow"><span id="lvl">크기 1</span><canvas id="next" width="92" height="92"></canvas><div class="bar"><i id="xp"></i></div></div>
-  <div class="pill" id="mid"><span id="time">60</span><span id="score">0점</span></div>
+  <div id="left"><div class="pill"><div id="len">길이 10</div><div id="rank0"></div></div><ol class="pill" id="board" aria-label="순위"></ol></div>
   <div id="btns">
     <button id="mute" aria-label="소리 켜기 끄기"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9z" fill="currentColor"/><path id="waves" d="M17 9q2 3 0 6M20 6.500q4 5.500 0 11"/></svg></button>
     <button id="pause" aria-label="잠깐 멈추기"><svg width="22" height="22" viewBox="0 0 22 22" stroke="currentColor" stroke-width="5" stroke-linecap="round"><path d="M6 4v14M16 4v14"/></svg></button>
   </div>
 </div>
 <button id="punch" hidden aria-label="벌 때리기">퍽!</button>
+<button id="dash" hidden aria-label="누르고 있으면 빨리 달리기">쌩!</button>
 <button id="suck" hidden aria-label="후루룩 빨아들이기"><i id="cool"></i><span>후루룩!</span></button>
 
 <section class="screen" id="title">
   <h1>냠냠 햄찌</h1>
   <div>
-    <p>작은 음식부터 냠냠 먹고 쑥쑥 커지세요. 벌이 쫓아오면 퍽 때려서 꿀을 얻어요. 컴퓨터는 마우스나 방향키로 움직이고 클릭이나 X키로 때리기, 스페이스로 후루룩! 휴대폰은 화면을 끌고 버튼을 눌러요.</p>
+    <p>먹을수록 길어져요. 다른 쿠키의 몸에 머리를 부딪히면 바사삭! 내 몸으로 앞을 막아 잡아 보세요. 마우스, 방향키, 화면 끌기로 움직이고 클릭(X)은 퍽, 꾹 누르기(Shift)는 쌩, 스페이스는 후루룩!</p>
     <div class="row"><button class="big" id="start">먹으러 가기</button><button id="bookBtn">도감과 모자</button></div>
   </div>
 </section>
 
-<section class="screen modal" id="paused" hidden><div class="card"><h2>잠깐 쉬는 중</h2><p>햄찌가 볼을 정리하고 있어요.</p><div class="row"><button class="big" id="resume">계속 먹기</button><button id="quit">처음으로</button></div></div></section>
+<section class="screen modal" id="paused" hidden><div class="card"><h2>잠깐 쉬는 중</h2><p>쿠키가 볼을 정리하고 있어요.</p><div class="row"><button class="big" id="resume">계속 먹기</button><button id="quit">처음으로</button></div></div></section>
 
 <section class="screen modal" id="over" hidden><div class="card">
   <canvas id="nap" width="640" height="400"></canvas>
@@ -87,7 +85,7 @@ h1{margin:0;font-weight:400;font-size:clamp(56px,13vmin,112px);line-height:1;col
 <section class="screen modal" id="book" hidden><div class="card">
   <h2>도감과 모자</h2><div id="eaten"></div>
   <h3>먹어 본 음식</h3><div class="grid" id="foods"></div>
-  <h3>햄찌 모자</h3><div class="grid" id="hats"></div>
+  <h3>쿠키 모자</h3><div class="grid" id="hats"></div>
   <div class="row" style="margin-top:18px"><button class="big" id="close">닫기</button></div>
 </div></section>
 <script src="art.js"></script>
