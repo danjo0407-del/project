@@ -109,8 +109,8 @@
     { id: 'frost', name: '서리', rarity: 'mythic', color: '#bae6fd', tags: '분열 얼음 · 빙결', hp: 4000, speed: 195,
       atk: { kind: 'split', count: 1, dmg: 630, range: 520, speed: 1000, reload: 1.3, r: 10, slow: 0.8 },
       sup: { type: 'freeze', dmg: 950, radius: 300, dur: 2, name: '얼음 감옥', desc: '주변 적을 2초간 꽁꽁 얼려 버림' } },
-    { id: 'nyx', name: '닉스', rarity: 'mythic', color: '#db2777', tags: '추적 단검 · 분신', hp: 3200, speed: 220,
-      atk: { kind: 'homing', count: 2, spread: 0.35, dmg: 400, range: 500, speed: 850, reload: 1.1, r: 8 },
+    { id: 'nyx', name: '닉스', rarity: 'mythic', color: '#db2777', tags: '추적 단검 · 분신', hp: 3000, speed: 220,
+      atk: { kind: 'homing', count: 2, spread: 0.35, dmg: 350, range: 500, speed: 850, reload: 1.1, r: 8 },
       sup: { type: 'clone', name: '그림자 분신', desc: '시간 제한 없이 함께 싸우는 분신 2명을 불러냄. 분신도 닉스의 기술과 궁극기를 씀 (분신의 분신은 더 약함, 닉스가 쓰러지면 모두 사라짐)' } },
     { id: 'sol', name: '솔', rarity: 'legend', color: '#fde68a', tags: '태양구 · 태양 강림', hp: 3900, speed: 195,
       atk: { kind: 'sunorb', count: 1, dmg: 500, range: 520, speed: 520, reload: 1.4, r: 15, blast: 95, heal: 360 },
@@ -1664,14 +1664,14 @@
         break;
       case 'clone': {
         // 닉스가 부르는 분신은 시간 제한도, 개수 제한도 없음. 분신이 부르면 더 작고 약한 분신이 나오고, 작은 분신은 궁극기를 못 씀
-        const mini = !!e.isClone, own = mini ? e.owner : e, k = mini ? 0.6 : 0.35;
+        const mini = !!e.isClone, own = mini ? e.owner : e, k = mini ? 0.6 : 0.28;
         for (const sd of [-1, 1]) {
           let x = e.x - Math.sin(ang) * 60 * sd, y = e.y + Math.cos(ang) * 60 * sd;
           if (!isFree(x, y, e.r)) { x = e.x; y = e.y; }
           const c = makeEntity(e.hero, e.team, x, y, { isBot: true, hpMul: k * (e.maxHp / e.hero.hp), dmgMul: e.dmgMul * k, rate: 0.8, inacc: 0.2 });
           Object.assign(c, { isClone: true, isMini: mini, maker: e, owner: own, life: Infinity, aim: e.aim,
             techCd: rand(2, 6), evoSkill: own.evoSkill, evoCd: rand(1, 5), awakenSkill: own.awakenSkill, awCd: rand(8, 16), skillHaste: own.skillHaste });
-          if (mini) { c.chargeNeed = Infinity; c.r = 19; }
+          if (mini) { c.chargeNeed = Infinity; c.r = 19; } else c.chargeNeed *= 1.3;
           entities.push(c);
           burst(x, y, '#a855f7', 12);
         }
@@ -2996,7 +2996,7 @@
   // 초대를 수락하면 '파티'가 되어 서로의 로비에 나란히 서고, 초대한 쪽이 시작하면 같이 경기에 들어감.
   // 서버는 초대와 연결 정보 교환을 맡고, 경기 데이터는 두 기기 사이를 바로 오감.
   // 와이파이가 달라 바로 이을 수 없으면 중계 서버(/ws)를 거쳐 오감 (Relay).
-  const NET_VERSION = 6;
+  const NET_VERSION = 7;
   const DUEL_TARGET = 5, DUEL_TIME = 120;
   const NET_KINDS = {
     duel: { name: '1대1 결투', sub: `결투장에서 둘이서만! 먼저 ${DUEL_TARGET}킬`, friendTeam: 1, map: 'duel' },
