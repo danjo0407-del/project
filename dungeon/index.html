@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>등불지기</title>
+<meta name="claude:search" content="등불지기(Lanternkeeper): 가라앉은 성소를 밝혀 나가는 3D 쿼터뷰 액션 RPG 핵앤슬래시 게임. 매번 새로 만들어지는 지하 층에서 근접 무기·활·유물로 싸우고, 장비를 모아 강화하고, 레벨업 축복을 고르고, 층마다 보스를 쓰러뜨립니다. 자줏빛 로우폴리 동화풍이며 키보드·마우스와 터치를 지원합니다. Isometric dungeon crawler, loot action RPG.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#2b1030">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gothic+A1:wght@500;700;800&family=Hahmlet:wght@700;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="등불지기 게임 화면"></canvas>
+<canvas id="over" aria-hidden="true"></canvas>
+
+<div id="hud" hidden>
+  <div id="vit"><b id="lv"></b><div><div class="bar hp"><i id="hpb"></i><span id="hpt"></span></div><div class="bar xp"><i id="xpb"></i></div></div></div>
+  <div id="purse"><span id="coin"></span><span id="soul"></span></div>
+  <div id="bossbar" hidden><b id="bname"></b><div class="bar"><i id="bhp"></i></div></div>
+  <div id="wave" hidden><b></b><span></span></div>
+  <canvas id="map" width="170" height="120" aria-label="지도"></canvas>
+  <div id="top"><button id="bbag" aria-label="장비"></button><button id="bpause" aria-label="일시정지"></button></div>
+  <div id="pad"><i id="knob"></i></div>
+  <div id="acts"></div>
+</div>
+<div id="banner" aria-live="polite"><b></b><span></span></div>
+<div id="toasts" aria-live="polite"></div>
+<div id="vig"></div>
+
+<section id="title">
+  <h1>등불지기</h1>
+  <p>성소의 불이 모두 꺼졌습니다. 마지막 등불을 들고 내려가 방마다 불을 밝히세요.</p>
+  <button id="go" class="main" disabled>불러오는 중</button>
+</section>
+<section id="camp" hidden></section>
+<div id="modal" hidden><div id="sheet" role="dialog" aria-modal="true"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="data.js"></script>
+<script src="audio.js"></script>
+<script src="models.js"></script>
+<script src="foes.js"></script>
+<script src="items.js"></script>
+<script src="wear.js"></script>
+<script src="world.js"></script>
+<script src="swing.js"></script>
+<script src="game.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
