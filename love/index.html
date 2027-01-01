@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>1이 사라지면</title>
+<meta name="claude:search" content="메신저로 시작하는 현실적인 연애 시뮬레이션 게임(비주얼 노벨). 그림책 편집자, 응급실 간호사, 베이시스트 중 한 사람과 한 달 동안 연락하고 만난다. 호감도는 보이지 않고 말투, 답장 속도, 지나가듯 한 말로 마음을 읽어야 하며, 결말마다 상대의 속마음을 돌아볼 수 있다. 밤의 아파트 창문과 일러스트 배경으로 꾸며져 있다.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#17383d">
+<script>if (/\/love$/.test(location.pathname)) document.write('<base href="/love/">')</script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gowun+Batang:wght@700&family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<section id="home">
+  <header><h1>1이 사라지면</h1><p class="bub"><i>1</i><span>자요? 아직 안 읽었구나.</span></p></header>
+  <div id="windows" role="group" aria-label="연락할 사람"></div>
+  <div class="sheet">
+    <div id="who" aria-live="polite"></div>
+    <div class="set">
+      <label for="name">내 이름</label><input id="name" maxlength="8" autocomplete="off">
+      <div class="row"><button id="go" class="main">연락하기</button><button id="fresh" hidden>처음부터</button></div>
+      <button id="optTimer" class="sw" role="switch">대답 시간 제한</button>
+      <button id="optSound" class="sw" role="switch">소리</button>
+    </div>
+    <p class="tip">호감도는 보이지 않습니다. 말투와 답장 속도, 지나가듯 한 말을 기억하세요. 가끔은 침묵도 대답입니다.</p>
+  </div>
+</section>
+<section id="card" hidden><p id="cardDay"></p><h2 id="cardT"></h2><small id="cardN"></small></section>
+<section id="play" hidden>
+  <div id="stage"></div>
+  <div class="top"><button class="back" aria-label="첫 화면으로">나가기</button><span id="place"></span></div>
+  <div class="big"><b id="clock"></b><span id="dayl"></span></div>
+  <div class="panel">
+    <div class="bar0"><button class="back" aria-label="첫 화면으로"><svg viewBox="0 0 24 24" width="24" height="24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></button><span id="av"></span><b id="cn"></b></div>
+    <div id="log" role="log" aria-live="polite" tabindex="0"></div>
+    <div id="foot"></div>
+  </div>
+</section>
+<section id="night" hidden><p id="nq" aria-live="polite"></p><div id="na"></div></section>
+<section id="fin" hidden><div id="finHead"></div><h3 id="diaryT"></h3><ol id="diary"></ol><div class="row"><button id="again" class="main">다시 만나기</button><button id="other">다른 사람에게 연락하기</button></div></section>
+</main>
+<script src="story.js"></script>
+<script src="art.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
