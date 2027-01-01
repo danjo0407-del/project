@@ -1,7 +1,7 @@
 {
   "name": "초이스 슈팅 아레나",
   "short_name": "초이스 아레나",
-  "description": "34명의 오리지널 캐릭터로 싸우는 3D 아레나 슈팅 게임",
+  "description": "35명의 오리지널 캐릭터로 싸우는 3D 아레나 슈팅 게임",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
