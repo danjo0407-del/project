@@ -153,6 +153,11 @@
       atk: { kind: 'hammer', count: 1, dmg: 810, range: 170, blast: 80, speed: 0, reload: 1.15,
         combo: ['망치 내려찍기', '옆으로 크게 휘두르기', '점프 내려찍기 (기절)'] },
       sup: { type: 'giant', dmg: 700, dur: 7, name: '거인화', desc: '7초간 거인이 되어 체력 회복, 망치가 커지고 세지며 밀쳐내기·기절에 면역' } },
+    // ── 5차 추가 캐릭터 ──
+    { id: 'anka', name: '앙카', rarity: 'epic', color: '#4f6fd8', tags: '갈고리 · 끌어오기', hp: 5200, speed: 200,
+      atk: { kind: 'hook', count: 1, dmg: 520, range: 430, speed: 1150, reload: 1.15, r: 12, melee: 165,
+        combo: ['갈고리 (맞은 적을 끌어옴)', '갈고리가 맞으면 닻 휘두르기', '닻 내려찍기 (기절)'] },
+      sup: { type: 'anchor', pullDmg: 350, dmg: 1350, radius: 360, slam: 175, name: '닻을 내려라', desc: '주변 적을 모두 쇠사슬로 끌어온 뒤 거대한 닻을 떨어뜨려 기절시킴 (벽 뒤의 적은 못 끌어옴)' } },
   ];
 
   // ───────────────────────── 체술 (근접 무술 기술) ─────────────────────────
@@ -171,7 +176,7 @@
     rex: 'uppercut', nova: 'spin', jin: 'grab', iron: 'counter', aurora: 'palm', blaze: 'slam', zenith: 'slam', eclipse: 'kick',
     kiwi: 'roll', mochi: 'spin', rook: 'roll', golem: 'slam', vega: 'palm', ember: 'uppercut', frost: 'kick', nyx: 'grab', sol: 'counter',
     reef: 'palm', haneul: 'roll', kuma: 'grab', mist: 'spin', piko: 'kick',
-    shiro: 'roll', lumi: 'counter', volca: 'slam', tiny: 'uppercut',
+    shiro: 'roll', lumi: 'counter', volca: 'slam', tiny: 'uppercut', anka: 'uppercut',
   };
   for (const h of HEROES) h.tech = TECH_OF[h.id];
   const techOf = (e) => (e && e.hero ? TECHS[e.hero.tech] : null);
@@ -188,7 +193,7 @@
     { at: 15, hero: 'kiwi' }, { at: 50, hero: 'mochi' }, { at: 95, hero: 'rook' }, { at: 290, hero: 'golem' },
     { at: 470, hero: 'vega' }, { at: 575, hero: 'ember' }, { at: 815, hero: 'frost' }, { at: 950, hero: 'nyx' },
     { at: 1400, hero: 'sol' },
-    { at: 250, hero: 'shiro' }, { at: 550, hero: 'lumi' }, { at: 1000, hero: 'volca' }, { at: 1850, hero: 'tiny' },
+    { at: 250, hero: 'shiro' }, { at: 550, hero: 'lumi' }, { at: 1000, hero: 'volca' }, { at: 1850, hero: 'tiny' }, { at: 600, hero: 'anka' },
     { at: 130, hero: 'reef' }, { at: 380, hero: 'haneul' }, { at: 700, hero: 'kuma' }, { at: 1100, hero: 'mist' }, { at: 1650, hero: 'piko' },
   ].sort((a, b) => a.at - b.at);
   const heroById = (id) => HEROES.find((h) => h.id === id);
@@ -223,7 +228,7 @@
     kiwi: ['rush', 'swift'], mochi: ['aegis', 'regen'], rook: ['frenzy', 'focus'], golem: ['quake', 'iron'],
     vega: ['cloak', 'rapid'], ember: ['rush', 'vamp'], frost: ['aegis', 'iron'], nyx: ['cloak', 'swift'], sol: ['mend', 'regen'],
     reef: ['mend', 'regen'], haneul: ['cloak', 'rapid'], kuma: ['quake', 'vamp'], mist: ['aegis', 'focus'], piko: ['frenzy', 'swift'],
-    shiro: ['rush', 'swift'], lumi: ['aegis', 'focus'], volca: ['quake', 'vamp'], tiny: ['frenzy', 'iron'],
+    shiro: ['rush', 'swift'], lumi: ['aegis', 'focus'], volca: ['quake', 'vamp'], tiny: ['frenzy', 'iron'], anka: ['aegis', 'vamp'],
   };
   // 5단계(최종 진화)에서 해금되는 각성 기술 — 진화 스킬 계열마다 다름 (T키 / 각성 버튼)
   const AWAKEN_SKILLS = {
@@ -1098,6 +1103,7 @@
     if (atk.kind === 'boulder') p.color = '#78716c';
     if (atk.kind === 'split') p.color = '#e0f2fe';
     if (atk.kind === 'shuriken') p.color = '#e2e8f0';
+    if (atk.kind === 'hook') { p.color = '#cbd5e1'; p.x0 = e.x; p.y0 = e.y; }
     return p;
   }
 
@@ -1440,8 +1446,44 @@
           if (player && dist(e, player) < 700) cam.shake = Math.min(14, cam.shake + 6);
         } });
       }
+    } else if (id === 'anka') {
+      e.hookAt = now; // 2타를 쳤으면 3타까지 이어짐
+      if (n === 1) {
+        for (const o of entities) {
+          if (!o.alive || o.team === e.team || dist(e, o) > atk.melee + o.r) continue;
+          if (angDiff(Math.atan2(o.y - e.y, o.x - e.x), ang) > 1.3 || segBlocked(e.x, e.y, o.x, o.y)) continue;
+          damage(o, atk.dmg * 0.9 * m, e);
+          o.slowT = Math.max(o.slowT, 0.8);
+          fx({ kind: 'hit', x: o.x, y: o.y, dur: 0.2, color: '#c7d2fe', rot: Math.random() * 3, size: 1.3 });
+        }
+        fx({ kind: 'slash', x: e.x, y: e.y, ang, r: atk.melee * 0.85, spread: 1.3, dur: 0.26, color: '#a5b4fc', dir: 1 });
+      } else {
+        const end = rayEnd(e.x, e.y, ang, 85), R = 115;
+        for (const o of entities) {
+          if (!o.alive || o.team === e.team || Math.hypot(o.x - end.x, o.y - end.y) > R + o.r) continue;
+          if (segBlocked(e.x, e.y, o.x, o.y)) continue;
+          damage(o, atk.dmg * 1.35 * m, e);
+          if (o.alive) stun(o, 0.6);
+        }
+        fx({ kind: 'shock', x: end.x, y: end.y, maxR: R, dur: 0.45, color: '#a5b4fc', cracks: Array.from({ length: 6 }, (_, j) => j + rand(-0.3, 0.3)) });
+        burst(end.x, end.y, '#cbd5e1', 12);
+        if (player && dist(e, player) < 700) cam.shake = Math.min(12, cam.shake + 4);
+      }
     }
   }
+  // 앙카: 쇠사슬로 적을 (x, y) 바로 앞까지 끌어옴. 밀쳐내기와 같은 힘을 써서 벽·무적·거인화 규칙도 그대로 따름
+  function reelIn(o, x, y, gap, stunT) {
+    const d = Math.hypot(x - o.x, y - o.y);
+    if (o.isTurret || !o.alive) return;
+    // 밀쳐내는 힘 v는 줄어들면서 모두 v / 5.8 만큼 움직임 (updateEntity의 0.003^dt)
+    if (d > gap) knock(o, Math.atan2(y - o.y, x - o.x), (d - gap) * 5.8);
+    stun(o, stunT);
+  }
+  // 갈고리가 맞은 뒤에는 2·3타(닻)가 이어지고, 빗나가면 다시 갈고리부터
+  const hookReady = (e) => now - (e.hookAt ?? -9) < 2.2;
+  // 지금 누르면 나갈 공격이 닿는 거리 (봇이 거리를 잴 때 씀)
+  const reachOf = (e) => (e.hero.atk.kind === 'hook' && hookReady(e) && (e.comboN || 0) < 2 ? e.hero.atk.melee : e.hero.atk.range);
+
   // 타이니: 앞을 내려찍는 망치 (거인화 중이면 더 크고 세고 기절까지)
   function hammerAttack(e, ang, atk) {
     const big = e.giantT > 0, R = atk.blast * (big ? 1.55 : 1);
@@ -1479,7 +1521,8 @@
     if (e.cloakT > 0) { e.cloakT = 0; fx({ kind: 'portal', x: e.x, y: e.y, dur: 0.4, color: '#7c3aed' }); } e.lastShot = now; e.aim = ang;
     if (!atk.lob && atk.kind !== 'chain' && atk.kind !== 'claw' && atk.kind !== 'hammer') fx({ kind: 'muzzle', x: e.x + Math.cos(ang) * 36, y: e.y + Math.sin(ang) * 36, ang, dur: 0.1, color: e.hero.color, size: atk.kind === 'laser' ? 1.4 : 1 });
     if (atk.combo) {
-      const n = now - (e.comboAt ?? -9) > 2.2 ? 0 : ((e.comboN || 0) + 1) % 3;
+      const n = now - (e.comboAt ?? -9) > 2.2 || (atk.kind === 'hook' && !hookReady(e)) ? 0 : ((e.comboN || 0) + 1) % 3;
+      if (atk.kind === 'hook' && n === 0) e.hookAt = -9;
       e.comboN = n; e.comboAt = now;
       if (n > 0) { comboAttack(e, ang, aimDist, atk, n); if (e === player || dist(e, player || e) < 700) SFX.shoot(); return true; }
     }
@@ -1664,6 +1707,28 @@
         fx({ kind: 'shock', x: e.x, y: e.y, maxR: 180, dur: 0.55, color: '#5eead4', cracks: Array.from({ length: 8 }, (_, j) => j * 0.8 + rand(-0.2, 0.2)) });
         fx({ kind: 'heal', x: e.x, y: e.y, dur: 1, color: '#5eead4', seed: Math.random() * 9 });
         if (player && dist(e, player) < 800) cam.shake = Math.min(16, cam.shake + 8);
+        break;
+      }
+      case 'anchor': {
+        for (const o of entities) {
+          if (!o.alive || o.team === e.team || dist(o, e) > sup.radius + o.r || segBlocked(e.x, e.y, o.x, o.y)) continue;
+          fx({ kind: 'chain', x: e.x, y: e.y, x1: e.x, y1: e.y, x2: o.x, y2: o.y, dur: 0.4, color: '#cbd5e1' });
+          damage(o, sup.pullDmg * e.dmgMul, e, true);
+          reelIn(o, e.x, e.y, e.r + o.r + 14, 0.6);
+        }
+        e.shieldT = Math.max(e.shieldT, 0.8);
+        fx({ kind: 'anchorfall', x: e.x, y: e.y, dur: 0.95, color: '#94a3b8' });
+        timers.push({ t: 0.55, fn: () => {
+          if (!e.alive) return;
+          for (const o of entities) {
+            if (!o.alive || o.team === e.team || dist(o, e) > sup.slam + o.r || segBlocked(e.x, e.y, o.x, o.y)) continue;
+            damage(o, sup.dmg * e.dmgMul, e, true);
+            if (o.alive) stun(o, 0.9);
+          }
+          fx({ kind: 'shock', x: e.x, y: e.y, maxR: sup.slam, dur: 0.6, color: '#a5b4fc', cracks: Array.from({ length: 9 }, (_, j) => j * 0.7 + rand(-0.2, 0.2)) });
+          burst(e.x, e.y, '#cbd5e1', 20);
+          if (player && dist(e, player) < 800) { SFX.boom(); cam.shake = Math.min(16, cam.shake + 8); }
+        } });
         break;
       }
       case 'tide':
@@ -2412,7 +2477,8 @@
     if (target) {
       const dx = target.x - e.x, dy = target.y - e.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d;
       // 무기에 맞는 거리 유지: 저격수는 멀리, 근접형은 붙어서
-      const pref = atk.range < 260 ? atk.range * 0.55 : clamp(atk.range * (atk.range > 650 ? 0.78 : 0.68), 140, 620);
+      const reach = reachOf(e);
+      const pref = reach < 260 ? reach * 0.55 : clamp(atk.range * (atk.range > 650 ? 0.78 : 0.68), 140, 620);
       const blocked = !atk.lob && segBlocked(e.x, e.y, target.x, target.y);
       let f = d > pref ? 1 : d < pref * 0.6 ? -0.85 : 0;
       if (blocked) f = 0.9; // 벽에 막히면 돌아서 접근
@@ -2438,7 +2504,7 @@
       const aimDist = Math.hypot(ax - e.x, ay - e.y);
       // 벽에 막히면 쏘지 않음 · 후퇴 중엔 가까이 붙은 적에게만 반격 · 탄약 1발은 아껴 두기(실력 좋은 봇)
       const holdFire = blocked || (sneak && d > 130) || (ai.retreat && d > 260) || (skill > 0.6 && e.ammo < 1.5 && d > atk.range * 0.8);
-      if (!holdFire && d < atk.range * 0.95 && ai.shootT <= 0 && e.ammo >= 1) {
+      if (!holdFire && d < reach * 0.95 && ai.shootT <= 0 && e.ammo >= 1) {
         if (tryAttack(e, ang, aimDist)) ai.shootT = ai.rate * rand(0.6, 1.4);
       }
       const st = e.hero.sup.type;
@@ -2452,6 +2518,7 @@
         : st === 'mirror' ? d < 560
         : st === 'eruption' ? d < 280
         : st === 'giant' ? d < 380
+        : st === 'anchor' ? d < e.hero.sup.radius * 0.85 && !blocked
         : d < Math.max(atk.range, 320);
       if (e.charge >= 1 && wantSuper) trySuper(e, ang, aimDist);
       if (e.awakenSkill && e.awCd <= 0) {
@@ -2611,6 +2678,11 @@
               damage(e, p.dmg, p.owner, p.noCharge);
               if (p.slow) e.slowT = Math.max(e.slowT, p.slow);
               if (p.knock) knock(e, Math.atan2(p.vy, p.vx), p.knock);
+              if (p.kind === 'hook' && p.owner) {
+                p.owner.hookAt = now;
+                if (p.owner.alive) reelIn(e, p.owner.x, p.owner.y, p.owner.r + e.r + 14, 0.4);
+                fx({ kind: 'chain', x: p.owner.x, y: p.owner.y, x1: p.owner.x, y1: p.owner.y, x2: e.x, y2: e.y, dur: 0.3, color: '#cbd5e1' });
+              }
               if (p.palm) impactFx(e.x, e.y, '팡!', '#7dd3fc', 1.1);
               burst(p.x, p.y, p.color, 3);
               fx({ kind: 'hit', x: p.x, y: p.y, dur: 0.2, color: p.color, rot: Math.random() * 3, size: p.big ? 1.6 : 1 });
@@ -3109,7 +3181,7 @@
   // 초대를 수락하면 '파티'가 되어 서로의 로비에 나란히 서고, 초대한 쪽이 시작하면 같이 경기에 들어감.
   // 서버는 초대와 연결 정보 교환을 맡고, 경기 데이터는 두 기기 사이를 바로 오감.
   // 와이파이가 달라 바로 이을 수 없으면 중계 서버(/ws)를 거쳐 오감 (Relay).
-  const NET_VERSION = 7;
+  const NET_VERSION = 8;
   const DUEL_TARGET = 5, DUEL_TIME = 120;
   const NET_KINDS = {
     duel: { name: '1대1 결투', sub: `결투장에서 둘이서만! 먼저 ${DUEL_TARGET}킬`, friendTeam: 1, map: 'duel' },
@@ -5384,7 +5456,7 @@
       cape: new T.PlaneGeometry(36, 40, 1, 1), capeTrim: new T.PlaneGeometry(38, 3.5),
       crown: new T.TorusGeometry(13, 2.2, 6, 20), crownSpike: new T.ConeGeometry(2.6, 8, 5),
       hexShield: new T.IcosahedronGeometry(52, 1),
-      shuri: new T.OctahedronGeometry(1, 0),
+      shuri: new T.OctahedronGeometry(1, 0), hook: new T.TorusGeometry(1, 0.24, 6, 14, Math.PI * 1.25),
       sphere: new T.SphereGeometry(1, 12, 10),
       circle: new T.CircleGeometry(1, 28),
       ring: new T.RingGeometry(0.92, 1.18, 36),
@@ -5747,6 +5819,27 @@
         part(inner, geo('hamHandle', () => new T.CylinderGeometry(2.2, 2.2, 52, 8)), M('#78350f'), -18, 46, 0, 0, 0, 0.35);
         part(inner, geo('hamHead', () => new T.BoxGeometry(16, 16, 28)), M('#94a3b8'), -26, 70, 0, 0, 0, 0.35);
         part(inner, geo('hamBand', () => new T.BoxGeometry(17, 4, 29)), M('#0d9488', { glow: 0.3 }), -26, 70, 0, 0, 0, 0.35);
+      } },
+      // 앙카: 해적 모자 + 안대 + 등에 멘 닻
+      anka: { torso: [1.08, 1, 1.08], build({ inner, part, M, geo }) {
+        const hat = M('#1e293b'), gold = M('#facc15', { glow: 0.25 }), iron = M('#94a3b8');
+        // 옆으로 넓은 해적 모자: 금테를 두른 반달 모양 + 해골과 엇갈린 뼈
+        const ball = geo('pBall', () => new T.SphereGeometry(1, 22, 12, 0, PI * 2, 0, PI / 2)), bone = M('#f8fafc');
+        part(inner, ball, hat, -1, 78, 0).scale.set(18, 20, 20);
+        part(inner, ball, gold, 7, 77, 0, 0, 0, -0.12).scale.set(7, 27, 36);
+        part(inner, ball, hat, 9.5, 77, 0, 0, 0, -0.12).scale.set(7, 23.5, 32);
+        part(inner, geo('pSkull', () => new T.SphereGeometry(5, 12, 10)), bone, 17.5, 89, 0).scale.set(0.5, 1, 1);
+        for (const sd of [-1, 1]) {
+          part(inner, geo('pBone', () => new T.BoxGeometry(1.6, 2.2, 19)), bone, 17, 84, 0, 0.45 * sd);
+          part(inner, geo('pSocket', () => new T.SphereGeometry(1.3, 6, 6)), M('#0f172a'), 20, 90, 1.9 * sd);
+        }
+        part(inner, geo('pPatch', () => new T.SphereGeometry(8, 14, 10)), M('#0f172a'), 17.5, 66, 8);
+        part(inner, geo('pStrap', () => new T.TorusGeometry(21.4, 1, 6, 24)), M('#0f172a'), 0, 70, 0, PI / 2);
+        part(inner, geo('pBuckle', () => new T.BoxGeometry(3, 7, 9)), gold, 21, 22, 0);
+        part(inner, geo('aShank', () => new T.CylinderGeometry(2.4, 2.4, 46, 8)), iron, -24, 44, 0);
+        part(inner, geo('aStock', () => new T.CylinderGeometry(2, 2, 24, 8)), iron, -24, 60, 0, PI / 2);
+        part(inner, geo('aRing', () => new T.TorusGeometry(5, 1.5, 6, 16)), iron, -24, 71, 0, 0, PI / 2);
+        part(inner, geo('aArm', () => new T.TorusGeometry(17, 2.6, 6, 18, PI)), iron, -24, 38, 0, 0, PI / 2, PI);
       } },
       // 리프: 물안경 + 머리 위 지느러미
       reef: { build({ inner, part, M, geo }) {
@@ -6387,7 +6480,7 @@
         let m = shots.get(p);
         if (!m) {
           m = new T.Group();
-          const core = new T.Mesh(p.kind === 'boulder' ? G.rock : p.kind === 'shuriken' ? G.shuri : G.sphere, p.kind === 'boulder' ? rockMat : basic(p.color));
+          const core = new T.Mesh(p.kind === 'boulder' ? G.rock : p.kind === 'shuriken' ? G.shuri : p.kind === 'hook' ? G.hook : G.sphere, p.kind === 'boulder' ? rockMat : basic(p.color));
           core.scale.setScalar(p.r * 1.1);
           const glow = new T.Mesh(G.sphere, basic(TEAM_COLOR[p.team], 0.4));
           glow.scale.setScalar(p.r * 1.1 + 5);
@@ -6409,6 +6502,8 @@
           m.children[0].scale.set(p.r * 2.2, p.r * 0.6, p.r * 0.6); m.rotation.y = -Math.atan2(p.vy, p.vx);
         } else if (p.kind === 'shuriken') {
           m.children[0].scale.set(p.r * 2, p.r * 0.35, p.r * 2); m.children[1].scale.set(p.r * 1.6, p.r * 0.4, p.r * 1.6); m.rotation.y = now * 26;
+        } else if (p.kind === 'hook') {
+          m.children[0].scale.setScalar(p.r * 1.3); m.children[0].rotation.set(-Math.PI / 2, 0, -Math.PI * 0.62); m.children[1].scale.setScalar(p.r * 0.7); m.rotation.y = -Math.atan2(p.vy, p.vx);
         } else if (p.kind === 'arrow') {
           m.children[0].scale.set(p.r * 4.5, p.r * 0.45, p.r * 0.45); m.children[1].scale.set(p.r * 5, p.r * 1.1, p.r * 1.1); m.rotation.y = -Math.atan2(p.vy, p.vx);
         } else if (p.kind === 'bubble') {
@@ -6596,6 +6691,22 @@
         ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(-sz, -sz, sz * 2, sz * 0.6);
         ctx.restore();
       }
+      return;
+    }
+    if (f.kind === 'chain') { drawChain3D(f.x1, f.y1, f.x2, f.y2, 1 - k); return; }
+    if (f.kind === 'anchorfall') {
+      // 하늘에서 떨어져 땅에 꽂히는 거대한 닻 (0.55초에 땅에 닿음)
+      const u = Math.min(1, (k * f.dur) / 0.55), h = (1 - u * u) * 420, q = R3.proj(f.x, h, f.y), S = 62 * ppu;
+      ctx.save(); ctx.translate(q.x, q.y); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.globalAlpha = k > 0.75 ? (1 - k) / 0.25 : Math.min(1, u * 5);
+      for (const [w, c] of [[0.34, '#0f172a'], [0.2, f.color]]) {
+        ctx.strokeStyle = c; ctx.lineWidth = S * w;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -S * 1.9);
+        ctx.moveTo(-S * 0.55, -S * 1.6); ctx.lineTo(S * 0.55, -S * 1.6);
+        ctx.moveTo(S * 0.95, -S * 0.75); ctx.quadraticCurveTo(S * 0.75, 0, 0, 0); ctx.quadraticCurveTo(-S * 0.75, 0, -S * 0.95, -S * 0.75); ctx.stroke();
+        ctx.beginPath(); ctx.arc(0, -S * 2.15, S * 0.25, 0, Math.PI * 2); ctx.stroke();
+      }
+      ctx.restore();
       return;
     }
     if (f.kind === 'arrowfall') {
@@ -6880,9 +6991,25 @@
   function ease3(p) { return 1 - Math.pow(1 - p, 3); }
   const zoneColor = () => zoneOwner === 0 ? '#3b82f6' : zoneOwner === 1 ? '#ef4444' : zoneOwner === 2 ? '#facc15' : '#e2e8f0';
   // 투사체 꼬리 (빛 궤적)
+  // 쇠사슬: 어두운 테두리 위에 고리가 이어진 줄
+  function drawChain3D(x1, y1, x2, y2, alpha = 1) {
+    const a = R3.proj(x1, 32, y1), b = R3.proj(x2, 30, y2), u = Math.max(0.6, pxPerUnit(x2, y2));
+    ctx.save(); ctx.globalAlpha = alpha; ctx.lineCap = 'round';
+    for (const [w, c, dash] of [[7, '#1e293b', []], [4, '#cbd5e1', [6 * u, 6 * u]]]) {
+      ctx.strokeStyle = c; ctx.lineWidth = w * u; ctx.setLineDash(dash);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+    }
+    ctx.restore();
+  }
   function drawTrails3D() {
     ctx.lineCap = 'round';
     for (const p of projectiles) {
+      if (p.kind === 'hook') {
+        // 친구 화면에는 쏜 사람 정보가 없어서 쏜 자리에서 이어 그림
+        const o = p.owner && p.owner.alive ? p.owner : { x: p.x0, y: p.y0 };
+        drawChain3D(o.x, o.y, p.x, p.y);
+        continue;
+      }
       const tr = p.trail;
       if (!tr || p.kind === 'boulder' || p.kind === 'wave') continue;
       const step = p.lob ? 3 : 2, n = tr.length / step;
